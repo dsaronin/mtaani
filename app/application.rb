@@ -3,6 +3,7 @@
 require "json"
 require "sinatra/base"
 require_relative "../lib/mtaani/environ"
+require_relative "find_location"
 
 module Mtaani
   class Application < Sinatra::Base
@@ -18,6 +19,22 @@ module Mtaani
     get "/up" do
       status 200
       { status: "up" }.to_json
+    end
+
+    get "/health" do
+      environ = Environ.instance
+      status 200
+      {
+        status: "ok",
+        app: environ.app_name,
+        version: environ.app_version
+      }.to_json
+    end
+
+    get "/locate" do
+      FindLocation.new.locate(nil)
+      status 200
+      { matched: false, stub: true }.to_json
     end
 
     not_found do
