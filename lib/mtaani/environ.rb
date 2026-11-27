@@ -3,30 +3,50 @@
 require "logger"
 require "singleton"
 require_relative "ansi_color"
+require "time"
 require_relative "version"
 require_relative "error"
+require_relative "environ/constants"
+require_relative "environ/parameters"
 
 module Mtaani
   class Environ
     include Singleton
+    include Constants
     extend AnsiColor
 
     APP_NAME      = "MTAANI"
     APP_NAME_HEAD = "#{APP_NAME}: "
 
-    DEFAULT_HOST    = "127.0.0.1"
-    DEFAULT_PORT    = 9292
-    DEFAULT_DB_PATH = "data/geonames.sqlite3"
-
-    attr_reader :app_name, :app_version, :host, :port, :db_path, :initialized_at
+    attr_reader :app_name, :app_version, :host, :port, :db_path, :staging_dir, :config_path, :initialized_at, :parameters
 
     def initialize
       @app_name       = APP_NAME
-      @app_version    = Mtaani::VERSION
+      @app_version    = VERSION
       @host           = ENV.fetch("MTAANI_HOST", DEFAULT_HOST)
-      @port           = Integer(ENV.fetch("MTAANI_PORT", DEFAULT_PORT))
-      @db_path        = File.expand_path(ENV.fetch("MTAANI_DB_PATH", DEFAULT_DB_PATH), root_dir)
-      @initialized_at = nil
+      @port           = ENV.fetch("MTAANI_PORT", DEFAULT_PORT).to_i
+      @db_path        = ENV.fetch("MTAANI_DB_PATH", DEFAULT_DB_PATH)
+      @staging_dir    = ENV.fetch("MTAANI_STAGING_DIR", DEFAULT_STAGING_DIR)
+      @config_path    = ENV.fetch("MTAANI_CONFIG_PATH", DEFAULT_CONFIG_PATH)
+      @parameters     = Parameters.load(yaml_path: @config_path, env: ENV)
+      @initialized_at = Time.now.utc
+    end
+
+    def db_exists?
+      File.exist?(@db_path) && File.size?(@db_path).to_i > 0
+    end
+
+    def to_h
+      {
+        status: "ok",
+        app: @app_name,
+        version: @app_version,
+        initialized_at: @initialized_at.iso8601,
+        db_path: @db_path,
+        db_exists: db_exists?,
+        staging_dir: @staging_dir,
+        parameters: @parameters.to_h
+      }
     end
 
     def setup_work

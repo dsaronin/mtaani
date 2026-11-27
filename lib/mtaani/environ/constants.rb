@@ -1,0 +1,80 @@
+# frozen_string_literal: true
+
+module Mtaani
+  class Environ
+# *********************************************************
+    module Constants
+
+      # Physical & Spatial Constants (Metric)
+      EARTH_RADIUS_KM = 6371.0
+
+      # Validation Ranges
+      LAT_RANGE            = (-90.0..90.0).freeze
+      LON_RANGE            = (-180.0..180.0).freeze
+      PRECISION_RANGE      = (0..6).freeze
+      MAX_FEATURES_RANGE   = (0..10).freeze
+      RADIUS_KM_RANGE      = (0.1..500.0).freeze
+      CACHE_CAPACITY_RANGE = (1..1000).freeze
+      NOISE_TIER_RANGE     = (0..4).freeze
+
+      # Domain Enumerations
+      GRANULARITY_MODES = %i[population landmark].freeze
+      FORMAT_MODES      = %i[full short].freeze
+
+      NOISE_TIERS = {
+        0 => { key: :none,     label: "none",     description: "All GeoNames records unfiltered" }.freeze,
+        1 => { key: :minimal,  label: "minimal",  description: "Excludes micro-infrastructure noise" }.freeze,
+        2 => { key: :standard, label: "standard", description: "Populated places, parks/reserves, hydro/topo, notable landmarks" }.freeze,
+        3 => { key: :notable,  label: "notable",  description: "Established towns/cities and significant natural or historic features" }.freeze,
+        4 => { key: :major,    label: "major",    description: "Major cities/capitals, national parks/forests, major peaks and water bodies" }.freeze
+      }.freeze
+
+      NOISE_TIER_BY_KEY = NOISE_TIERS.each_with_object({}) do |(level, meta), acc|
+        acc[meta[:key]] = level
+      end.freeze
+
+      # Ranked Feature Preference Weights (higher weight = higher priority within feature_radius_km)
+      FEATURE_PRIORITY_WEIGHTS = {
+        "L.PRK"  => 100,
+        "L.RESF" => 100,
+        "L.RES"  => 85,
+        "L.RGNE" => 80,
+        "L"      => 70,
+        "S.MNMT" => 75,
+        "S.RUIN" => 75,
+        "S.HTL"  => 70,
+        "S.MUS"  => 70,
+        "S"      => 55,
+        "H.LK"   => 65,
+        "H.BAY"  => 65,
+        "H.FLLS" => 65,
+        "T.MT"   => 65,
+        "T.PK"   => 65,
+        "H"      => 50,
+        "T"      => 50,
+        "H.STM"  => 40,
+        "R"      => 15
+      }.freeze
+
+      # Fallback Network, Path & Operational Defaults
+      DEFAULT_HOST              = "127.0.0.1"
+      DEFAULT_PORT              = 9292
+      DEFAULT_DB_PATH           = "data/geonames.sqlite3"
+      DEFAULT_STAGING_DIR       = "tmp/staging"
+      DEFAULT_CONFIG_PATH       = "config/mtaani.yml"
+
+      DEFAULT_PRECISION         = 3
+      DEFAULT_GRANULARITY       = GRANULARITY_MODES[0]
+      DEFAULT_FORMAT            = FORMAT_MODES[0]
+      DEFAULT_NOISE_FILTER      = NOISE_TIER_BY_KEY[:standard]
+      DEFAULT_INCLUDE_PPLX      = true
+      DEFAULT_LOCAL_RADIUS_KM   = 15.0
+      DEFAULT_FEATURE_RADIUS_KM = 5.0
+      DEFAULT_MAX_FEATURES      = 3
+      DEFAULT_CACHE_CAPACITY    = 10
+
+    end  # module
+
+# *********************************************************
+  end  # class
+end  # module

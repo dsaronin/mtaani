@@ -8,6 +8,7 @@ require_relative "find_location"
 module Mtaani
   class Application < Sinatra::Base
     configure do
+      enable :logging
       set :show_exceptions, false
       set :raise_errors, false
     end
@@ -24,11 +25,13 @@ module Mtaani
     get "/health" do
       environ = Environ.instance
       status 200
-      {
-        status: "ok",
-        app: environ.app_name,
-        version: environ.app_version
-      }.to_json
+      Environ.instance.to_h.to_json
+    end
+
+    get "/state" do
+      content_type :text
+      status 200
+      Environ.instance.parameters.to_s
     end
 
     get "/locate" do
