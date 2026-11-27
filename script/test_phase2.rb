@@ -24,8 +24,8 @@ raise "Expected 200 from /health, got #{code}: #{body}" unless code == 200 && bo
 puts "PASS: GET /health -> #{code} #{body.to_json}"
 
 code, body = get_json("#{base}/locate")
-raise "Expected 200 from /locate, got #{code}: #{body}" unless code == 200 && body["matched"] == false && body["stub"] == true
-puts "PASS: GET /locate -> #{code} #{body.to_json}"
+raise "Expected 400 from bare /locate, got #{code}: #{body}" unless code == 400 && body["error"] == "bad_request"
+puts "PASS: GET /locate (bare) -> #{code} #{body.to_json}"
 
 code, body = get_json("#{base}/nonexistent_route")
 raise "Expected 404 from /nonexistent_route, got #{code}: #{body}" unless code == 404 && body["error"] == "not_found"
