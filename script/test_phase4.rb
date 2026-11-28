@@ -24,24 +24,27 @@ LocationDataCases::VALID_CASES.each do |tc|
   body = JSON.parse(res.body)
 
   raise "[#{tc[:label]}] expected 200, got #{code} (#{res.body})" unless code == 200
-  raise "[#{tc[:label]}] expected stub: true" unless body["stub"] == true
-  raise "[#{tc[:label]}] expected matched: false" unless body["matched"] == false
+  raise "[#{tc[:label]}] expected stub key to be absent" if body.key?("stub")
+  raise "[#{tc[:label]}] expected matched: false (no-op dataset)" unless body["matched"] == false
 
-  query = body["query"]
-  raise "[#{tc[:label]}] missing query payload" unless query.is_a?(Hash)
+  expected_key = tc[:expected][:cache_key]
+  raise "[#{tc[:label]}] cache_key: expected #{expected_key.inspect}, got #{body['cache_key'].inspect}" unless body["cache_key"] == expected_key
 
-  tc[:expected].each do |attr, expected_val|
-    if attr == :cache_key
-      actual_val = body["cache_key"]
-      raise "[#{tc[:label]}] cache_key: expected #{expected_val.inspect}, got #{actual_val.inspect}" unless actual_val == expected_val
-    else
-      expected_json_val = expected_val.is_a?(Symbol) ? expected_val.to_s : expected_val
-      actual_val        = query[attr.to_s]
-      raise "[#{tc[:label]}] query.#{attr}: expected #{expected_json_val.inspect}, got #{actual_val.inspect}" unless actual_val == expected_json_val
-    end
+  expected_fmt = (tc[:expected][:format] || env.parameters.format).to_s
+  raise "[#{tc[:label]}] format: expected #{expected_fmt.inspect}, got #{body['format'].inspect}" unless body["format"] == expected_fmt
+
+  location = body["location"]
+  raise "[#{tc[:label]}] missing location hash" unless location.is_a?(Hash)
+
+  case expected_fmt
+  when "short", "long"
+    raise "[#{tc[:label]}] expected empty #{expected_fmt} location keys" unless location == { "local" => nil, "region" => nil, "nation" => nil }
+  when "full"
+    expected_full = { "nation" => nil, "region" => nil, "admins" => [], "local" => nil, "features" => [] }
+    raise "[#{tc[:label]}] expected empty full location keys" unless location == expected_full
   end
 
-  puts "PASS [HTTP 200]: #{tc[:label]} -> cache_key=#{body['cache_key']}"
+  puts "PASS [HTTP 200]: #{tc[:label]} -> cache_key=#{body['cache_key']} format=#{body['format']}"
 end
 
 # 2. Verify HTTP-applicable invalid fixture cases over live HTTP GET /locate (400 Bad Request)

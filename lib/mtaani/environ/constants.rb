@@ -19,7 +19,11 @@ module Mtaani
 
       # Domain Enumerations
       GRANULARITY_MODES = %i[population landmark].freeze
-      FORMAT_MODES      = %i[full short].freeze
+      FORMAT_MODES      = %i[short long full debug].freeze
+
+      # Text Formatting Constants
+      DISPLAY_LABEL_WIDTH = -20
+      NIL_DISPLAY         = "nil"
 
       NOISE_TIERS = {
         0 => { key: :none,     label: "none",     description: "All GeoNames records unfiltered" }.freeze,

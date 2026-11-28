@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "environ"
+require_relative "geo_data"
 
 # **************************************
 module Mtaani
@@ -30,11 +31,47 @@ module Mtaani
     :include_pplx,
     :local_radius_km,
     :feature_radius_km,
-    :max_features
+    :max_features,
+    :geo_data
   ) do
     extend Environ::Coercion
 
-    Constants = Environ::Constants
+    def initialize(
+      raw_lat:,
+      raw_lon:,
+      lat:,
+      lon:,
+      precision:,
+      granularity:,
+      format:,
+      noise_filter:,
+      include_pplx:,
+      local_radius_km:,
+      feature_radius_km:,
+      max_features:,
+      geo_data: GeoData.empty
+    )
+      resolved_geo = geo_data.nil? ? GeoData.empty : geo_data
+      unless resolved_geo.is_a?(GeoData)
+        raise Mtaani::MinorError, "Invalid geo_data: expected Mtaani::GeoData, got #{resolved_geo.class}"
+      end
+
+      super(
+        raw_lat: raw_lat,
+        raw_lon: raw_lon,
+        lat: lat,
+        lon: lon,
+        precision: precision,
+        granularity: granularity,
+        format: format,
+        noise_filter: noise_filter,
+        include_pplx: include_pplx,
+        local_radius_km: local_radius_km,
+        feature_radius_km: feature_radius_km,
+        max_features: max_features,
+        geo_data: resolved_geo
+      )
+    end
 
     # Canonical boundary factory for raw external parameter hashes (string or symbol keys).
     #
@@ -50,17 +87,17 @@ module Mtaani
       params = normalize_keys(raw_params)
       err    = Mtaani::MinorError
 
-      raw_lat = require_coordinate(params, :lat, Constants::LAT_RANGE, err)
-      raw_lon = require_coordinate(params, :lon, Constants::LON_RANGE, err)
+      raw_lat = require_coordinate(params, :lat, Environ::Constants::LAT_RANGE, err)
+      raw_lon = require_coordinate(params, :lon, Environ::Constants::LON_RANGE, err)
 
-      precision         = resolve_int(params, :precision, defaults.precision, Constants::PRECISION_RANGE, err)
-      granularity       = resolve_enum(params, :granularity, defaults.granularity, Constants::GRANULARITY_MODES, err)
-      fmt               = resolve_enum(params, :format, defaults.format, Constants::FORMAT_MODES, err)
+      precision         = resolve_int(params, :precision, defaults.precision, Environ::Constants::PRECISION_RANGE, err)
+      granularity       = resolve_enum(params, :granularity, defaults.granularity, Environ::Constants::GRANULARITY_MODES, err)
+      fmt               = resolve_enum(params, :format, defaults.format, Environ::Constants::FORMAT_MODES, err)
       noise_filter      = resolve_noise_filter(params, defaults.noise_filter, err)
       include_pplx      = resolve_bool(params, :include_pplx, defaults.include_pplx, err)
-      local_radius_km   = resolve_float(params, :local_radius_km, defaults.local_radius_km, Constants::RADIUS_KM_RANGE, err)
-      feature_radius_km = resolve_float(params, :feature_radius_km, defaults.feature_radius_km, Constants::RADIUS_KM_RANGE, err)
-      max_features      = resolve_int(params, :max_features, defaults.max_features, Constants::MAX_FEATURES_RANGE, err)
+      local_radius_km   = resolve_float(params, :local_radius_km, defaults.local_radius_km, Environ::Constants::RADIUS_KM_RANGE, err)
+      feature_radius_km = resolve_float(params, :feature_radius_km, defaults.feature_radius_km, Environ::Constants::RADIUS_KM_RANGE, err)
+      max_features      = resolve_int(params, :max_features, defaults.max_features, Environ::Constants::MAX_FEATURES_RANGE, err)
 
       new(
         raw_lat: raw_lat,
@@ -74,7 +111,8 @@ module Mtaani
         include_pplx: include_pplx,
         local_radius_km: local_radius_km,
         feature_radius_km: feature_radius_km,
-        max_features: max_features
+        max_features: max_features,
+        geo_data: GeoData.empty
       )
     end
 
@@ -145,7 +183,7 @@ module Mtaani
     end
 
     def to_s
-      tier_label = Constants::NOISE_TIERS.dig(noise_filter, :label) || noise_filter.to_s
+      tier_label = Environ::Constants::NOISE_TIERS.dig(noise_filter, :label) || noise_filter.to_s
       [
         "MTAANI Location Query",
         "---------------------",
@@ -159,7 +197,8 @@ module Mtaani
         Kernel.format("%-20s %s", "include_pplx:", include_pplx),
         Kernel.format("%-20s %.1f km", "local_radius_km:", local_radius_km),
         Kernel.format("%-20s %.1f km", "feature_radius_km:", feature_radius_km),
-        Kernel.format("%-20s %s", "max_features:", max_features)
+        Kernel.format("%-20s %s", "max_features:", max_features),
+        Kernel.format("%-20s %s", "geo_data:", geo_data.empty? ? "empty" : "matched")
       ].join("\n") + "\n"
     end
   end   #  Data define

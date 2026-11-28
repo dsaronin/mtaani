@@ -3,7 +3,7 @@
 
 precision: 3
 granularity: population
-format: full
+format: short
 noise_filter: 2
 include_pplx: true
 local_radius_km: 15.0

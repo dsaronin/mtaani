@@ -8,6 +8,7 @@ require_relative "version"
 require_relative "error"
 require_relative "environ/constants"
 require_relative "environ/parameters"
+require_relative "environ/session_state"
 
 module Mtaani
   class Environ
@@ -18,7 +19,8 @@ module Mtaani
     APP_NAME      = "MTAANI"
     APP_NAME_HEAD = "#{APP_NAME}: "
 
-    attr_reader :app_name, :app_version, :host, :port, :db_path, :staging_dir, :config_path, :initialized_at, :parameters
+    attr_reader :app_name, :app_version, :host, :port, :db_path, :staging_dir, :config_path,
+                :initialized_at, :parameters, :session_state
 
     def initialize
       @app_name       = APP_NAME
@@ -29,6 +31,7 @@ module Mtaani
       @staging_dir    = ENV.fetch("MTAANI_STAGING_DIR", DEFAULT_STAGING_DIR)
       @config_path    = ENV.fetch("MTAANI_CONFIG_PATH", DEFAULT_CONFIG_PATH)
       @parameters     = Parameters.load(yaml_path: @config_path, env: ENV)
+      @session_state  = SessionState.new(cache_capacity: @parameters.cache_capacity)
       @initialized_at = Time.now.utc
     end
 

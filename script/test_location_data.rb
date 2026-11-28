@@ -45,10 +45,31 @@ raise "Expected match?(String) to be false" if sample.match?(sample.cache_key)
 raise "Expected match?(nil) to be false" if sample.match?(nil)
 puts "PASS [match?]: non-LocationData targets safely return false"
 
-# 3. Verify Data#with remains functional on public .new
+# 3. Verify Data#with remains functional on public .new and GeoData composition
 shifted = sample.with(lat: 39.0, lon: -121.0)
 raise "Expected Data#with to recompute cache_key" unless shifted.cache_key == "39.000|-121.000"
 puts "PASS [Data#with]: recomputes cache_key (#{shifted.cache_key})"
+
+raise "Expected default geo_data to be GeoData.empty" unless sample.geo_data.equal?(Mtaani::GeoData.empty)
+
+populated_geo = Mtaani::GeoData.new(
+  nation: { code: "US", name: "United States" },
+  region: { code: "CA", name: "California" },
+  local:  { name: "Kyburz", feature_class: "P", feature_code: "PPL", distance_km: 0.4 }
+)
+resolved_loc = sample.with(geo_data: populated_geo)
+raise "Expected resolved LocationData to be frozen" unless resolved_loc.frozen?
+raise "Expected resolved geo_data to be matched" unless resolved_loc.geo_data.matched?
+raise "Expected spatial identity to remain intact" unless resolved_loc.match?(sample)
+raise "Expected #to_s to reflect matched geo_data" unless resolved_loc.to_s.include?("matched")
+puts "PASS [GeoData]: composition, immutability, and spatial match preservation verified"
+
+begin
+  sample.with(geo_data: { local: "invalid" })
+  raise "Expected Mtaani::MinorError for non-GeoData geo_data"
+rescue Mtaani::MinorError
+  puts "PASS [GeoData guard]: rejects non-GeoData assignment with Mtaani::MinorError"
+end
 
 # 4. Verify invalid fixture cases raise Mtaani::MinorError
 LocationDataCases::INVALID_CASES.each do |tc|

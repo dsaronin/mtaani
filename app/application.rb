@@ -17,6 +17,7 @@ module Mtaani
       enable :logging
       set :show_exceptions, false
       set :raise_errors, false
+      set :find_location, FindLocation.new
     end
 
     before do
@@ -45,10 +46,15 @@ module Mtaani
 
   #  *** /locate ***
     get "/locate" do
-      location_data = LocationData.new_from_params(params)
-      result = FindLocation.new.locate(location_data)
+      target = LocationData.new_from_params(params)
+      result = settings.find_location.locate(target)
       status 200
-      result.to_json
+      {
+        matched:   result.geo_data.matched?,
+        cache_key: result.cache_key,
+        format:    result.format,
+        location:  result.geo_data.to_h(format: result.format)
+      }.to_json
     end
 
   #  *** not found ***

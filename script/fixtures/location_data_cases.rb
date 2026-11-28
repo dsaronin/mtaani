@@ -7,7 +7,7 @@
 # - script/test_phase4.rb (live HTTP GET /locate verification)
 module LocationDataCases
   VALID_CASES = [
-    {
+   {
       label: "bare coordinates with symbol keys (inherits Environ defaults)",
       params: { lat: "38.774182", lon: "-120.296419" },
       expected: {
@@ -17,7 +17,7 @@ module LocationDataCases
         lon: -120.296,
         precision: 3,
         granularity: :population,
-        format: :full,
+        format: :short,
         noise_filter: 2,
         include_pplx: true,
         local_radius_km: 15.0,
