@@ -2,27 +2,28 @@
 
 require "json"
 require_relative "environ"
+require_relative "geo_place"
 
 # **************************************
 module Mtaani
 # **************************************
-  # Deeply immutable geographic result value object encapsulating resolved
-  # administrative hierarchy, primary local place, and nearby ranked features.
+  # Immutable geographic result value object encapsulating uniform arrays of
+  # {Mtaani::GeoPlace} entries across five standardized slots:
+  # +:nation+, +:region+, +:admins+, +:local+, and +:features+.
   #
-  # Owns human-readable extraction and formatting across all {FORMAT_MODES}
-  # (:short, :long, :full, :debug), while remaining strictly decoupled from
-  # SQLite persistence, spatial query radii, and caching mechanics.
+  # Delegates format rendering (:short, :long, :full, :debug) uniformly to
+  # its contained {Mtaani::GeoPlace} elements.
 # **************************************
   GeoData = Data.define(:nation, :region, :admins, :local, :features) do
     include Environ::Coercion
 
-    def initialize(nation: nil, region: nil, admins: [], local: nil, features: [])
+    def initialize(nation: [], region: [], admins: [], local: [], features: [])
       super(
-        nation:   deep_freeze(nation),
-        region:   deep_freeze(region),
-        admins:   deep_freeze(admins || []),
-        local:    deep_freeze(local),
-        features: deep_freeze(features || [])
+        nation:   normalize_places(:nation, nation),
+        region:   normalize_places(:region, region),
+        admins:   normalize_places(:admins, admins),
+        local:    normalize_places(:local, local),
+        features: normalize_places(:features, features)
       )
     end
 
@@ -31,49 +32,28 @@ module Mtaani
     end
 
     def empty?
-      nation.nil? && region.nil? && admins.empty? && local.nil? && features.empty?
+      self.class.members.all? { |slot| public_send(slot).empty? }
     end
 
     def matched?
       !empty?
     end
 
-    def to_h(format: Environ::Constants::DEFAULT_FORMAT)
-      fmt = validate_format!(format)
+    def [](key)
+      slot = key.is_a?(String) ? key.to_sym : key
+      self.class.members.include?(slot) ? public_send(slot) : nil
+    end
 
-      case fmt
-      when :short
-        {
-          local:  local&.[](:name),
-          region: region&.[](:code),
-          nation: nation&.[](:code)
-        }
-      when :long
-        {
-          local:  local&.[](:name),
-          region: region&.[](:name),
-          nation: nation&.[](:name)
-        }
-      when :full
-        {
-          nation:   nation,
-          region:   region,
-          admins:   admins,
-          local:    local,
-          features: features
-        }
-      when :debug
-        {
-          class:    self.class.name,
-          empty:    empty?,
-          frozen:   frozen?,
-          nation:   nation,
-          region:   region,
-          admins:   admins,
-          local:    local,
-          features: features
-        }
-      end
+    def to_h(format: Environ::Constants::DEFAULT_FORMAT)
+      fmt   = validate_format!(format)
+      slots = map_slots { |places| places.map { |gp| gp.to_h(format: fmt) } }
+      return slots unless fmt == :debug
+
+      {
+        class:  self.class.name,
+        empty:  empty?,
+        frozen: frozen?
+      }.merge(slots)
     end
 
     def to_json(*args, format: Environ::Constants::DEFAULT_FORMAT)
@@ -82,7 +62,6 @@ module Mtaani
 
     def to_s(format: Environ::Constants::DEFAULT_FORMAT)
       fmt     = validate_format!(format)
-      payload = to_h(format: fmt)
       header  = "#{Environ::APP_NAME} GeoData (#{fmt})"
       divider = "-" * header.length
       width   = Environ::Constants::DISPLAY_LABEL_WIDTH
@@ -90,9 +69,10 @@ module Mtaani
       lines = [header, divider]
       lines << Kernel.format("%#{width}s %s", "inspect:", inspect) if fmt == :debug
 
-      payload.each do |key, val|
-        formatted_val = val.nil? ? Environ::Constants::NIL_DISPLAY : val.inspect
-        lines << Kernel.format("%#{width}s %s", "#{key}:", formatted_val)
+      self.class.members.each do |slot|
+        places = public_send(slot)
+        rendered = places.empty? ? "[]" : places.map { |gp| gp.to_s(format: fmt) }.join("; ")
+        lines << Kernel.format("%#{width}s %s", "#{slot}:", rendered)
       end
 
       "#{lines.join("\n")}\n"
@@ -100,21 +80,30 @@ module Mtaani
 
     private
 
-    def validate_format!(format)
-      coerce_enum(format, Environ::Constants::FORMAT_MODES, :format, error_class: Mtaani::MinorError)
+    def map_slots(&block)
+      self.class.members.each_with_object({}) do |slot, acc|
+        acc[slot] = block.call(public_send(slot))
+      end
     end
 
-    def deep_freeze(obj)
-      case obj
-      when Hash
-        obj.each_with_object({}) do |(k, v), copy|
-          copy[deep_freeze(k)] = deep_freeze(v)
-        end.freeze
-      when Array
-        obj.map { |el| deep_freeze(el) }.freeze
-      else
-        obj.frozen? ? obj : obj.dup.freeze
+    def normalize_places(slot, entries)
+      return [].freeze if entries.nil?
+
+      unless entries.is_a?(Array)
+        raise Mtaani::MinorError, "Invalid GeoData #{slot}: expected Array of Mtaani::GeoPlace, got #{entries.class}"
       end
+
+      entries.map do |entry|
+        unless entry.is_a?(GeoPlace)
+          raise Mtaani::MinorError, "Invalid GeoData #{slot} element: expected Mtaani::GeoPlace, got #{entry.class}"
+        end
+
+        entry
+      end.freeze
+    end
+
+    def validate_format!(format)
+      coerce_enum(format, Environ::Constants::FORMAT_MODES, :format, error_class: Mtaani::MinorError)
     end
   end   # Data
 

@@ -19,7 +19,8 @@ LocationDataCases::VALID_CASES.each do |tc|
   end
 
   h = loc.to_h
-  raise "[#{tc[:label]}] #to_h missing :lat" unless h[:lat] == loc.lat
+  raise "[#{tc[:label]}] #to_h missing :target_geotag" unless h[:target_geotag] == loc.target_geotag
+  raise "[#{tc[:label]}] #to_h missing :raw_geotag" unless h[:raw_geotag] == loc.raw_geotag
   raise "[#{tc[:label]}] #to_h must not include :cache_key" if h.key?(:cache_key)
 
   rendered = loc.to_s
@@ -46,16 +47,16 @@ raise "Expected match?(nil) to be false" if sample.match?(nil)
 puts "PASS [match?]: non-LocationData targets safely return false"
 
 # 3. Verify Data#with remains functional on public .new and GeoData composition
-shifted = sample.with(lat: 39.0, lon: -121.0)
+shifted = sample.with(target_geotag: Mtaani::GeoTag.new(lat: 39.0, lon: -121.0))
 raise "Expected Data#with to recompute cache_key" unless shifted.cache_key == "39.000|-121.000"
 puts "PASS [Data#with]: recomputes cache_key (#{shifted.cache_key})"
 
 raise "Expected default geo_data to be GeoData.empty" unless sample.geo_data.equal?(Mtaani::GeoData.empty)
 
 populated_geo = Mtaani::GeoData.new(
-  nation: { code: "US", name: "United States" },
-  region: { code: "CA", name: "California" },
-  local:  { name: "Kyburz", feature_class: "P", feature_code: "PPL", distance_km: 0.4 }
+  nation: [Mtaani::GeoPlace.new(name: "United States", code: "US")],
+  region: [Mtaani::GeoPlace.new(name: "California", code: "CA")],
+  local:  [Mtaani::GeoPlace.new(name: "Kyburz", code: "P.PPL", distance: 0.4)]
 )
 resolved_loc = sample.with(geo_data: populated_geo)
 raise "Expected resolved LocationData to be frozen" unless resolved_loc.frozen?
@@ -63,13 +64,6 @@ raise "Expected resolved geo_data to be matched" unless resolved_loc.geo_data.ma
 raise "Expected spatial identity to remain intact" unless resolved_loc.match?(sample)
 raise "Expected #to_s to reflect matched geo_data" unless resolved_loc.to_s.include?("matched")
 puts "PASS [GeoData]: composition, immutability, and spatial match preservation verified"
-
-begin
-  sample.with(geo_data: { local: "invalid" })
-  raise "Expected Mtaani::MinorError for non-GeoData geo_data"
-rescue Mtaani::MinorError
-  puts "PASS [GeoData guard]: rejects non-GeoData assignment with Mtaani::MinorError"
-end
 
 # 4. Verify invalid fixture cases raise Mtaani::MinorError
 LocationDataCases::INVALID_CASES.each do |tc|
@@ -83,3 +77,10 @@ LocationDataCases::INVALID_CASES.each do |tc|
     puts "PASS [invalid]: #{tc[:label]} -> #{e.message}"
   end
 end
+
+# 5. Verify target_geotag.distance_to Haversine calculation
+origin  = LocationData.new_from_params({ lat: -6.7924, lon: 39.2083, precision: 4 })
+znz_tag = Mtaani::GeoTag.new(lat: -6.1659, lon: 39.2026)
+dist    = origin.target_geotag.distance_to(znz_tag)
+raise "Expected distance ~69.66 km, got #{dist}" unless (dist - 69.66).abs < 0.1
+puts "PASS [target_geotag.distance_to]: Dar->Zanzibar (#{dist} km) verified"

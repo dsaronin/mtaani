@@ -7,6 +7,8 @@ module Mtaani
 
       # Physical & Spatial Constants (Metric)
       EARTH_RADIUS_KM = 6371.0
+      DISTANCE_DECIMALS = 2  
+      DEG_TO_RAD        = Math::PI / 180.0
 
       # Validation Ranges
       LAT_RANGE            = (-90.0..90.0).freeze
@@ -16,6 +18,7 @@ module Mtaani
       RADIUS_KM_RANGE      = (0.1..500.0).freeze
       CACHE_CAPACITY_RANGE = (1..1000).freeze
       NOISE_TIER_RANGE     = (0..4).freeze
+      ISO_ALPHA2_PATTERN   = /\A[A-Z]{2}\z/
 
       # Domain Enumerations
       GRANULARITY_MODES = %i[population landmark].freeze
@@ -66,6 +69,7 @@ module Mtaani
       DEFAULT_DB_PATH           = "data/geonames.sqlite3"
       DEFAULT_STAGING_DIR       = "tmp/staging"
       DEFAULT_CONFIG_PATH       = "config/mtaani.yml"
+      DB_BUSY_TIMEOUT_MS        = 5000
 
       DEFAULT_PRECISION         = 3
       DEFAULT_GRANULARITY       = GRANULARITY_MODES[0]

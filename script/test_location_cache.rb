@@ -61,15 +61,24 @@ puts "PASS [lookup]: miss/add/hit counters & reference preservation verified"
 # Verify cached LocationData preserves attached populated GeoData across cell queries
 geo_cache = LocationCache.new(capacity: 2)
 oakland_geo = Mtaani::GeoData.new(
-  nation: { code: "US", name: "United States" },
-  region: { code: "CA", name: "California" },
-  local:  { name: "Oakland", feature_class: "P", feature_code: "PPLA2", distance_km: 0.2 }
+  nation: [Mtaani::GeoPlace.new(name: "United States", code: "US")],
+  region: [Mtaani::GeoPlace.new(name: "California", code: "CA")],
+  local:  [Mtaani::GeoPlace.new(name: "Oakland", code: "P.PPLA2", distance: 0.2)]
 )
 enriched_oakland = loc1.with(geo_data: oakland_geo)
 geo_cache.add_to_cache(enriched_oakland)
 cached_hit = geo_cache.locate_in_cache(loc1_same_cell)
 assert(cached_hit.equal?(enriched_oakland), "Returns enriched LocationData reference on hit")
-assert(cached_hit.geo_data.to_h == { local: "Oakland", region: "CA", nation: "US" }, "Cached GeoData preserved intact")
+assert(
+  cached_hit.geo_data.to_h == {
+    nation:   ["US"],
+    region:   ["CA"],
+    admins:   [],
+    local:    ["Oakland"],
+    features: []
+  },
+  "Cached GeoData preserved intact"
+)
 puts "PASS [geo_data cache]: populated GeoData preserved on cached LocationData"
 
 # 4. Duplicate key behavior on add_to_cache (no-op, promote MRU, count hit)

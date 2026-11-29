@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../../lib/mtaani/geo_tag"
+
 # Shared data-driven test matrices for Mtaani::LocationData validation.
 #
 # Consumers:
@@ -7,14 +9,12 @@
 # - script/test_phase4.rb (live HTTP GET /locate verification)
 module LocationDataCases
   VALID_CASES = [
-   {
+    {
       label: "bare coordinates with symbol keys (inherits Environ defaults)",
       params: { lat: "38.774182", lon: "-120.296419" },
       expected: {
-        raw_lat: 38.774182,
-        raw_lon: -120.296419,
-        lat: 38.774,
-        lon: -120.296,
+        raw_geotag: Mtaani::GeoTag.new(lat: 38.774182, lon: -120.296419),
+        target_geotag: Mtaani::GeoTag.new(lat: 38.774, lon: -120.296),
         precision: 3,
         granularity: :population,
         format: :short,
@@ -41,10 +41,8 @@ module LocationDataCases
         "max_features" => "5"
       },
       expected: {
-        raw_lat: -6.792354,
-        raw_lon: 39.208328,
-        lat: -6.7924,
-        lon: 39.2083,
+        raw_geotag: Mtaani::GeoTag.new(lat: -6.792354, lon: 39.208328),
+        target_geotag: Mtaani::GeoTag.new(lat: -6.7924, lon: 39.2083),
         precision: 4,
         granularity: :landmark,
         format: :short,
@@ -60,10 +58,8 @@ module LocationDataCases
       label: "trailing zero preservation in cache_key",
       params: { lat: "41.0001", lon: "28.9002", precision: 3 },
       expected: {
-        raw_lat: 41.0001,
-        raw_lon: 28.9002,
-        lat: 41.0,
-        lon: 28.9,
+        raw_geotag: Mtaani::GeoTag.new(lat: 41.0001, lon: 28.9002),
+        target_geotag: Mtaani::GeoTag.new(lat: 41.0, lon: 28.9),
         precision: 3,
         cache_key: "41.000|28.900"
       }

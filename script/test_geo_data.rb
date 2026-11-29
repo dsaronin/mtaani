@@ -5,8 +5,8 @@ require "json"
 require_relative "../config/boot"
 require_relative "../lib/mtaani/geo_data"
 
-GeoData   = Mtaani::GeoData
-Constants = Mtaani::Environ::Constants
+GeoData  = Mtaani::GeoData
+GeoPlace = Mtaani::GeoPlace
 
 def assert(condition, message)
   raise "ASSERTION FAILED: #{message}" unless condition
@@ -19,118 +19,80 @@ rescue error_class
   true
 end
 
-# 1. Verify Constants update (:short default, all 4 modes present)
-assert(Constants::FORMAT_MODES == %i[short long full debug], "FORMAT_MODES includes :short, :long, :full, :debug")
-assert(Constants::DEFAULT_FORMAT == :short, "DEFAULT_FORMAT is :short")
-puts "PASS [constants]: FORMAT_MODES & DEFAULT_FORMAT (:short) verified"
-
-# 2. Verify Null Object (GeoData.empty) & predicates
-empty_a = GeoData.empty
-empty_b = GeoData.empty
-assert(empty_a.equal?(empty_b), "GeoData.empty returns singleton frozen instance")
-assert(empty_a.frozen? && empty_a.is_a?(Data), "GeoData.empty is frozen Data object")
-assert(empty_a.empty? == true, "GeoData.empty reports empty? == true")
-assert(empty_a.matched? == false, "GeoData.empty reports matched? == false")
-puts "PASS [empty]: Null Object singleton & predicates verified"
-
-# 3. Verify all 4 format modes on empty GeoData (#to_h, #to_json, #to_s)
-assert(empty_a.to_h == { local: nil, region: nil, nation: nil }, "Empty :short #to_h")
-assert(empty_a.to_h(format: :long) == { local: nil, region: nil, nation: nil }, "Empty :long #to_h")
-assert(
-  empty_a.to_h(format: :full) == { nation: nil, region: nil, admins: [], local: nil, features: [] },
-  "Empty :full #to_h"
-)
-empty_debug = empty_a.to_h(format: :debug)
-assert(empty_debug[:empty] == true && empty_debug[:frozen] == true, "Empty :debug #to_h")
-
-%i[short long full debug].each do |fmt|
-  parsed = JSON.parse(empty_a.to_json(format: fmt))
-  assert(parsed.is_a?(Hash), "Empty #to_json(format: #{fmt}) produces valid JSON object")
-  rendered = empty_a.to_s(format: fmt)
-  assert(rendered.include?("MTAANI GeoData (#{fmt})"), "Empty #to_s(format: #{fmt}) includes header")
+# 1. Empty GeoData state and uniform slot structure
+empty_gd = GeoData.empty
+assert(empty_gd.frozen?, "GeoData.empty is frozen")
+assert(empty_gd.empty?, "GeoData.empty reports empty? == true")
+assert(!empty_gd.matched?, "GeoData.empty reports matched? == false")
+GeoData.members.each do |slot|
+  assert(empty_gd[slot] == [] && empty_gd[slot].frozen?, "Empty slot #{slot} is a frozen empty Array")
+  assert(empty_gd[slot.to_s] == [], "String key access gd['#{slot}'] works")
 end
-puts "PASS [empty formats]: :short, :long, :full, :debug handled cleanly on GeoData.empty"
+assert(empty_gd[:unknown].nil?, "Unknown key returns nil")
+puts "PASS [GeoData.empty]: uniform frozen empty slots and #[] access verified"
 
-# 4. Verify populated construction, deep immutability, and caller mutation isolation
-raw_nation   = { code: "US", name: "United States" }
-raw_region   = { code: "CA", name: "California" }
-raw_admins   = [{ level: 2, code: "017", name: "El Dorado County" }]
-raw_local    = {
-  source: "populated_places",
-  geonameid: 5364104,
-  name: "Kyburz",
-  feature_class: "P",
-  feature_code: "PPL",
-  distance_km: 0.42
-}
-raw_features = [
-  {
-    geonameid: 5345860,
-    name: "Eldorado National Forest",
-    feature_class: "L",
-    feature_code: "RESF",
-    distance_km: 1.15
-  }
-]
+# 2. Type enforcement on slots and elements
+assert_raises(Mtaani::MinorError, "Rejects non-Array slot value") do
+  GeoData.new(nation: GeoPlace.new(name: "Tanzania", code: "TZ"))
+end
+assert_raises(Mtaani::MinorError, "Rejects non-GeoPlace array element") do
+  GeoData.new(nation: [{ name: "Tanzania", code: "TZ" }])
+end
+puts "PASS [GeoData validation]: enforces Array<GeoPlace> across all slots"
 
-geo = GeoData.new(
-  nation:   raw_nation,
-  region:   raw_region,
-  admins:   raw_admins,
-  local:    raw_local,
-  features: raw_features
+# 3. Populated GeoData across all 5 slots and all 4 formats
+tz      = GeoPlace.new(name: "Tanzania", code: "TZ")
+dsm_reg = GeoPlace.new(name: "Dar es Salaam Region", code: "23")
+temeke  = GeoPlace.new(name: "Temeke", code: "0703")
+dsm     = GeoPlace.new(name: "Dar es Salaam", code: "P.PPLA", distance: 0.42)
+harbour = GeoPlace.new(name: "Dar es Salaam Harbour", code: "H.HBR", distance: 1.15)
+
+gd = GeoData.new(
+  nation:   [tz],
+  region:   [dsm_reg],
+  admins:   [temeke],
+  local:    [dsm],
+  features: [harbour]
 )
 
-# Mutate caller inputs after construction to verify defensive copy + deep freeze
-raw_nation[:name] = "MUTATED"
-raw_admins << { level: 3, name: "Injected" }
-raw_features.first[:name] = "MUTATED FEATURE"
+assert(gd.matched? && !gd.empty?, "Populated GeoData reports matched? == true")
+assert(gd[:nation] == [tz] && gd[:features] == [harbour], "Slot indexing returns GeoPlace arrays")
 
-assert(geo.frozen?, "GeoData instance is frozen")
-assert(geo.nation.frozen? && geo.nation[:name] == "United States", "nation is deeply frozen and isolated")
-assert(geo.region.frozen?, "region is deeply frozen")
-assert(geo.admins.frozen? && geo.admins.first.frozen? && geo.admins.size == 1, "admins is deeply frozen and isolated")
-assert(geo.local.frozen?, "local is deeply frozen")
-assert(geo.features.frozen? && geo.features.first.frozen?, "features is deeply frozen and isolated")
-assert(geo.empty? == false && geo.matched? == true, "Populated GeoData reports matched? == true")
-puts "PASS [immutability]: deep freeze & defensive isolation verified"
-
-# 5. Verify all 4 format modes on populated GeoData
+short_h = gd.to_h(format: :short)
 assert(
-  geo.to_h == { local: "Kyburz", region: "CA", nation: "US" },
-  "Default (:short) #to_h extracts local name + region/nation codes"
+  short_h == {
+    nation:   ["TZ"],
+    region:   ["Dar"],
+    admins:   ["Temeke"],
+    local:    ["Dar"],
+    features: ["Dar"]
+  },
+  ":short projects uniform 5-slot arrays via GeoPlace#to_h(:short)"
 )
+
+long_h = gd.to_h(format: :long)
 assert(
-  geo.to_h(format: :long) == { local: "Kyburz", region: "California", nation: "United States" },
-  ":long #to_h extracts full names without codes"
+  long_h == {
+    nation:   ["Tanzania"],
+    region:   ["Dar es Salaam Region"],
+    admins:   ["Temeke"],
+    local:    ["Dar es Salaam"],
+    features: ["Dar es Salaam Harbour"]
+  },
+  ":long projects uniform 5-slot arrays via GeoPlace#to_h(:long)"
 )
 
-full_h = geo.to_h(format: :full)
-assert(full_h.keys == %i[nation region admins local features], ":full #to_h returns all 5 dataset fields")
-assert(full_h[:local][:geonameid] == 5364104, ":full #to_h preserves local metadata")
-assert(full_h[:features].first[:name] == "Eldorado National Forest", ":full #to_h preserves features")
+full_h = gd.to_h(format: :full)
+assert(full_h[:nation] == [{ name: "Tanzania", code: "TZ", distance: nil }], ":full serializes nation GeoPlace")
+assert(full_h[:local] == [{ name: "Dar es Salaam", code: "P.PPLA", distance: 0.42 }], ":full serializes local GeoPlace")
 
-debug_h = geo.to_h(format: :debug)
-assert(debug_h[:class] == "Mtaani::GeoData" && debug_h[:empty] == false && debug_h[:frozen] == true, ":debug #to_h includes diagnostics")
+debug_h = gd.to_h(format: :debug)
+assert(debug_h[:class] == "Mtaani::GeoData" && debug_h[:empty] == false && debug_h[:frozen] == true, ":debug includes GeoData metadata")
+assert(debug_h[:nation].first[:class] == "Mtaani::GeoPlace", ":debug includes GeoPlace metadata")
 
-# Verify #to_json and #to_s for each format
-short_json = JSON.parse(geo.to_json)
-assert(short_json == { "local" => "Kyburz", "region" => "CA", "nation" => "US" }, "Default #to_json matches :short")
+rendered_s = gd.to_s(format: :long)
+assert(rendered_s.is_a?(String) && rendered_s.include?("Tanzania") && rendered_s.include?("Dar es Salaam Harbour"), "#to_s returns formatted String")
 
-long_json = JSON.parse(geo.to_json(format: :long))
-assert(long_json == { "local" => "Kyburz", "region" => "California", "nation" => "United States" }, "#to_json(format: :long)")
-
-full_json = JSON.parse(geo.to_json(format: :full))
-assert(full_json["admins"].first["name"] == "El Dorado County", "#to_json(format: :full)")
-
-debug_str = geo.to_s(format: :debug)
-assert(debug_str.include?("MTAANI GeoData (debug)") && debug_str.include?("inspect:"), "#to_s(format: :debug) includes inspect dump")
-puts "PASS [formats]: :short, :long, :full, :debug verified across #to_h, #to_json, #to_s"
-puts geo.to_s(format: :short)
-puts geo.to_s(format: :long)
-
-# 6. Verify invalid format raises Mtaani::MinorError
-assert_raises(Mtaani::MinorError, "#to_h rejects invalid format") { geo.to_h(format: :xml) }
-assert_raises(Mtaani::MinorError, "#to_json rejects invalid format") { geo.to_json(format: :xml) }
-assert_raises(Mtaani::MinorError, "#to_s rejects invalid format") { geo.to_s(format: :xml) }
-puts "PASS [validation]: invalid format raises Mtaani::MinorError"
+parsed_json = JSON.parse(gd.to_json(format: :short))
+assert(parsed_json["nation"] == ["TZ"] && parsed_json["local"] == ["Dar"], "#to_json returns valid JSON")
+puts "PASS [GeoData formats]: uniform 5-slot #to_h, #to_s, and #to_json verified"

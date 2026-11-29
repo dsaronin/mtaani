@@ -12,6 +12,7 @@ LocationCache   = Mtaani::LocationCache
 LocationData    = Mtaani::LocationData
 LocationDataset = Mtaani::LocationDataset
 GeoData         = Mtaani::GeoData
+GeoTag          = Mtaani::GeoTag
 
 def assert(condition, message)
   raise "ASSERTION FAILED: #{message}" unless condition
@@ -59,10 +60,11 @@ assert(engine.cache.size == 0 && engine.cache.misses == 1, "Unmatched lookup is 
 puts "PASS [unmatched]: cache miss -> no-op dataset -> empty GeoData not cached"
 
 # 4. Matched lookup: cache miss -> dataset hit -> cached -> subsequent cache hit preserves caller attrs
+GeoPlace = Mtaani::GeoPlace
 kyburz_geo = GeoData.new(
-  nation: { code: "US", name: "United States" },
-  region: { code: "CA", name: "California" },
-  local:  { name: "Kyburz", feature_class: "P", feature_code: "PPL", distance_km: 0.42 }
+  nation: [GeoPlace.new(name: "United States", code: "US")],
+  region: [GeoPlace.new(name: "California", code: "CA")],
+  local:  [GeoPlace.new(name: "Kyburz", code: "P.PPL", distance: 0.42)]
 )
 stub_ds      = StubDataset.new({ "38.774|-120.296" => kyburz_geo })
 test_cache   = LocationCache.new(capacity: 5)
@@ -82,10 +84,20 @@ second_res = wired_engine.locate(second_req)
 
 assert(stub_ds.calls == 1, "Dataset NOT queried on cache hit")
 assert(test_cache.hits == 1, "Cache hit counter incremented")
-assert(second_res.raw_lat == 38.774499 && second_res.raw_lon == -120.296499, "Caller raw coordinates preserved on cache hit")
+assert(second_res.raw_geotag == GeoTag.new(lat: 38.774499, lon: -120.296499), "Caller raw_geotag preserved on cache hit")
+assert(second_res.target_geotag == GeoTag.new(lat: 38.774, lon: -120.296), "Caller target_geotag preserved on cache hit")
 assert(second_res.format == :long, "Caller format preserved on cache hit")
-assert(second_res.geo_data.to_h(format: second_res.format) == { local: "Kyburz", region: "California", nation: "United States" }, "Cached GeoData rendered with caller's :long format")
-puts "PASS [cache hit]: dataset bypassed and caller raw_lat/raw_lon/format preserved"
+assert(
+  second_res.geo_data.to_h(format: second_res.format) == {
+    nation:   ["United States"],
+    region:   ["California"],
+    admins:   [],
+    local:    ["Kyburz"],
+    features: []
+  },
+  "Cached GeoData rendered with caller's :long format"
+)
+puts "PASS [cache hit]: dataset bypassed and caller raw_geotag/target_geotag/format preserved"
 
 # 5. Live HTTP GET /locate across all four format modes (:short, :long, :full, :debug)
 env  = Mtaani::Environ.instance

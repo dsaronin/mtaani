@@ -36,12 +36,14 @@ LocationDataCases::VALID_CASES.each do |tc|
   location = body["location"]
   raise "[#{tc[:label]}] missing location hash" unless location.is_a?(Hash)
 
+  expected_slots = { "nation" => [], "region" => [], "admins" => [], "local" => [], "features" => [] }
+
   case expected_fmt
-  when "short", "long"
-    raise "[#{tc[:label]}] expected empty #{expected_fmt} location keys" unless location == { "local" => nil, "region" => nil, "nation" => nil }
-  when "full"
-    expected_full = { "nation" => nil, "region" => nil, "admins" => [], "local" => nil, "features" => [] }
-    raise "[#{tc[:label]}] expected empty full location keys" unless location == expected_full
+  when "short", "long", "full"
+    raise "[#{tc[:label]}] expected empty #{expected_fmt} location keys, got #{location.inspect}" unless location == expected_slots
+  when "debug"
+    expected_debug = { "class" => "Mtaani::GeoData", "empty" => true, "frozen" => true }.merge(expected_slots)
+    raise "[#{tc[:label]}] expected empty debug location keys, got #{location.inspect}" unless location == expected_debug
   end
 
   puts "PASS [HTTP 200]: #{tc[:label]} -> cache_key=#{body['cache_key']} format=#{body['format']}"
