@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../location_cache"
+require_relative "../../../app/location_cache"
 
 # ***************************************************
 module Mtaani

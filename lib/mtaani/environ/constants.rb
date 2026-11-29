@@ -6,9 +6,13 @@ module Mtaani
     module Constants
 
       # Physical & Spatial Constants (Metric)
-      EARTH_RADIUS_KM = 6371.0
-      DISTANCE_DECIMALS = 2  
-      DEG_TO_RAD        = Math::PI / 180.0
+      EARTH_RADIUS_KM      = 6371.0
+      KM_PER_DEGREE_LAT    = 111.32
+      MIN_POLAR_COS_LAT    = 0.01
+      DISTANCE_DECIMALS    = 2
+      DEG_TO_RAD           = Math::PI / 180.0
+      POPULATED_CLASS      = "P"
+      PPLX_CODE            = "PPLX"
 
       # Validation Ranges
       LAT_RANGE            = (-90.0..90.0).freeze

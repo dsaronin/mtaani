@@ -55,7 +55,30 @@ istanbul = Mtaani::GeoTag.new_from_raw("41.0001", "28.9002").round(3)
 assert(istanbul.cache_key(3) == "41.000|28.900", "GeoTag#cache_key preserves trailing zeros")
 puts "PASS [GeoTag#round & #cache_key]: quantization and fixed-width cell formatting verified"
 
-# 4. Haversine distance calculation (#distance_to)
+# 4. Bounding box computation (#bounding_box) and planetary clamping
+kyburz = Mtaani::GeoTag.new(lat: 38.774, lon: -120.296)
+box    = kyburz.bounding_box(15.0)
+assert(box.frozen? && box.is_a?(Hash), "GeoTag#bounding_box returns frozen Hash")
+assert(box.keys == %i[min_lat max_lat min_lon max_lon], "GeoTag#bounding_box keys")
+assert(box[:min_lat] < kyburz.lat && box[:max_lat] > kyburz.lat, "Latitude bounds enclose center")
+assert(box[:min_lon] < kyburz.lon && box[:max_lon] > kyburz.lon, "Longitude bounds enclose center")
+
+# At mid-latitudes (~38.8 N), longitude delta in degrees exceeds latitude delta
+lat_span = box[:max_lat] - box[:min_lat]
+lon_span = box[:max_lon] - box[:min_lon]
+assert(lon_span > lat_span, "Longitude degree span scales wider than latitude span away from equator")
+
+# Polar and antimeridian clamping
+north_pole_edge = Mtaani::GeoTag.new(lat: 89.95, lon: 179.95).bounding_box(50.0)
+assert(north_pole_edge[:max_lat] == 90.0, "max_lat clamps to 90.0")
+assert(north_pole_edge[:max_lon] == 180.0, "max_lon clamps to 180.0")
+
+south_pole_edge = Mtaani::GeoTag.new(lat: -89.95, lon: -179.95).bounding_box(50.0)
+assert(south_pole_edge[:min_lat] == -90.0, "min_lat clamps to -90.0")
+assert(south_pole_edge[:min_lon] == -180.0, "min_lon clamps to -180.0")
+puts "PASS [GeoTag#bounding_box]: degree spans and planetary clamping verified"
+
+# 5. Haversine distance calculation (#distance_to)
 assert(dar.distance_to(dar) == 0.0, "Zero distance to identical GeoTag")
 dist = dar.distance_to(znz)
 assert((dist - 69.66).abs < 0.1, "Expected Dar -> Zanzibar ~69.66 km, got #{dist}")

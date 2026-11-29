@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 require_relative "../config/boot"
-require_relative "../lib/mtaani/location_cache"
+require_relative "../app/location_cache"
 
 LocationCache = Mtaani::LocationCache
 LocationData  = Mtaani::LocationData

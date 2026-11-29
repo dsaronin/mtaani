@@ -82,3 +82,10 @@ module Mtaani
     end
   end
 end
+
+require_relative "geo_tag"
+require_relative "geo_place"
+require_relative "geo_data"
+require_relative "location_data"
+require_relative "place_data"
+require_relative "found_place"

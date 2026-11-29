@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "environ"
-require_relative "location_data"
+require_relative "../lib/mtaani/environ"
 
 # **************************************
 module Mtaani

@@ -1,0 +1,286 @@
+# Deterministic GeoNames seed fixtures for MTAANI development and testing.
+# Covers three test clusters:
+#   1. Sierra Nevada / Kyburz corridor (US.CA.017)
+#   2. Oakland / San Francisco Bay Area (US.CA.001)
+#   3. Dar es Salaam, Tanzania (TZ.23.02)
+
+countries:
+  - code: "US"
+    name: "United States"
+    geonameid: 6252001
+  - code: "TZ"
+    name: "Tanzania"
+    geonameid: 149590
+
+admin1_regions:
+  - code: "US.CA"
+    country_code: "US"
+    admin1_code: "CA"
+    name: "California"
+    geonameid: 5332921
+  - code: "TZ.23"
+    country_code: "TZ"
+    admin1_code: "23"
+    name: "Dar es Salaam Region"
+    geonameid: 160260
+
+admin2_divisions:
+  - code: "US.CA.017"
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "017"
+    name: "El Dorado County"
+    geonameid: 5345650
+  - code: "US.CA.001"
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "001"
+    name: "Alameda County"
+    geonameid: 5322745
+  - code: "TZ.23.02"
+    country_code: "TZ"
+    admin1_code: "23"
+    admin2_code: "02"
+    name: "Kinondoni"
+    geonameid: 11006431
+
+feature_codes:
+  - code: "P.PPLA"
+    feature_class: "P"
+    feature_code: "PPLA"
+    name: "seat of a first-order administrative division"
+    noise_tier: 4
+    priority_weight: 90
+  - code: "P.PPLA2"
+    feature_class: "P"
+    feature_code: "PPLA2"
+    name: "seat of a second-order administrative division"
+    noise_tier: 3
+    priority_weight: 75
+  - code: "P.PPL"
+    feature_class: "P"
+    feature_code: "PPL"
+    name: "populated place"
+    noise_tier: 2
+    priority_weight: 50
+  - code: "P.PPLX"
+    feature_class: "P"
+    feature_code: "PPLX"
+    name: "section of populated place"
+    noise_tier: 2
+    priority_weight: 45
+  - code: "L.RESF"
+    feature_class: "L"
+    feature_code: "RESF"
+    name: "forest reserve"
+    noise_tier: 4
+    priority_weight: 100
+  - code: "L.PRK"
+    feature_class: "L"
+    feature_code: "PRK"
+    name: "park"
+    noise_tier: 2
+    priority_weight: 100
+  - code: "H.LK"
+    feature_class: "H"
+    feature_code: "LK"
+    name: "lake"
+    noise_tier: 2
+    priority_weight: 65
+  - code: "H.BAY"
+    feature_class: "H"
+    feature_code: "BAY"
+    name: "bay"
+    noise_tier: 3
+    priority_weight: 65
+  - code: "H.STM"
+    feature_class: "H"
+    feature_code: "STM"
+    name: "stream"
+    noise_tier: 2
+    priority_weight: 40
+  - code: "T.PK"
+    feature_class: "T"
+    feature_code: "PK"
+    name: "peak"
+    noise_tier: 3
+    priority_weight: 65
+  - code: "R.RD"
+    feature_class: "R"
+    feature_code: "RD"
+    name: "road"
+    noise_tier: 1
+    priority_weight: 15
+
+places:
+  # --- Cluster 1: Sierra Nevada / Kyburz Corridor (US.CA.017) ---
+  - geonameid: 5364112
+    name: "Kyburz"
+    feature_class: "P"
+    feature_code: "PPL"
+    noise_tier: 2
+    priority_weight: 50
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "017"
+    population: 167
+    latitude: 38.77408
+    longitude: -120.29631
+
+  - geonameid: 5383546
+    name: "Placerville"
+    feature_class: "P"
+    feature_code: "PPLA2"
+    noise_tier: 3
+    priority_weight: 75
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "017"
+    population: 10747
+    latitude: 38.72963
+    longitude: -120.79855
+
+  - geonameid: 5397111
+    name: "South Fork American River"
+    feature_class: "H"
+    feature_code: "STM"
+    noise_tier: 2
+    priority_weight: 40
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "017"
+    population: 0
+    latitude: 38.77465
+    longitude: -120.29602
+
+  - geonameid: 5345655
+    name: "Eldorado National Forest"
+    feature_class: "L"
+    feature_code: "RESF"
+    noise_tier: 4
+    priority_weight: 100
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "017"
+    population: 0
+    latitude: 38.78000
+    longitude: -120.30000
+
+  - geonameid: 5385549
+    name: "Pyramid Peak"
+    feature_class: "T"
+    feature_code: "PK"
+    noise_tier: 3
+    priority_weight: 65
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "017"
+    population: 0
+    latitude: 38.84491
+    longitude: -120.15796
+
+  - geonameid: 9900001
+    name: "US Highway 50"
+    feature_class: "R"
+    feature_code: "RD"
+    noise_tier: 1
+    priority_weight: 15
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "017"
+    population: 0
+    latitude: 38.77420
+    longitude: -120.29650
+
+  # --- Cluster 2: Oakland / Lake Merritt (US.CA.001) ---
+  - geonameid: 5378538
+    name: "Oakland"
+    feature_class: "P"
+    feature_code: "PPLA2"
+    noise_tier: 3
+    priority_weight: 75
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "001"
+    population: 440646
+    latitude: 37.80437
+    longitude: -122.27080
+
+  - geonameid: 5322343
+    name: "Adams Point"
+    feature_class: "P"
+    feature_code: "PPLX"
+    noise_tier: 2
+    priority_weight: 45
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "001"
+    population: 12000
+    latitude: 37.80910
+    longitude: -122.25640
+
+  - geonameid: 5372398
+    name: "Lake Merritt"
+    feature_class: "H"
+    feature_code: "LK"
+    noise_tier: 2
+    priority_weight: 65
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "001"
+    population: 0
+    latitude: 37.80130
+    longitude: -122.25840
+
+  - geonameid: 5364461
+    name: "Lakeside Park"
+    feature_class: "L"
+    feature_code: "PRK"
+    noise_tier: 2
+    priority_weight: 100
+    country_code: "US"
+    admin1_code: "CA"
+    admin2_code: "001"
+    population: 0
+    latitude: 37.80750
+    longitude: -122.25480
+
+  # --- Cluster 3: Dar es Salaam, Tanzania (TZ.23.02) ---
+  - geonameid: 160263
+    name: "Dar es Salaam"
+    feature_class: "P"
+    feature_code: "PPLA"
+    noise_tier: 4
+    priority_weight: 90
+    country_code: "TZ"
+    admin1_code: "23"
+    admin2_code: "02"
+    population: 4364541
+    latitude: -6.82349
+    longitude: 39.26951
+
+  - geonameid: 155487
+    name: "Msasani"
+    feature_class: "P"
+    feature_code: "PPLX"
+    noise_tier: 2
+    priority_weight: 45
+    country_code: "TZ"
+    admin1_code: "23"
+    admin2_code: "02"
+    population: 48000
+    latitude: -6.76250
+    longitude: 39.27780
+
+  - geonameid: 155486
+    name: "Msasani Bay"
+    feature_class: "H"
+    feature_code: "BAY"
+    noise_tier: 3
+    priority_weight: 65
+    country_code: "TZ"
+    admin1_code: "23"
+    admin2_code: "02"
+    population: 0
+    latitude: -6.75500
+    longitude: 39.28500

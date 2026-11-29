@@ -1,9 +1,8 @@
 # frozen_string_literal: true
 
-require_relative "../lib/mtaani/error"
-require_relative "../lib/mtaani/location_cache"
-require_relative "../lib/mtaani/location_data"
-require_relative "../lib/mtaani/location_dataset"
+require_relative "../lib/mtaani/environ"
+require_relative "location_cache"
+require_relative "location_dataset"
 
 # ***********************************
 module Mtaani

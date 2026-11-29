@@ -57,6 +57,28 @@ module Mtaani
       "#{lat_str}|#{lon_str}"
     end
 
+    # Computes an axis-aligned WGS84 bounding box around this coordinate pair
+    # for a given search radius in kilometers, clamped to valid planet bounds.
+    #
+    # @param radius_km [Numeric] search radius in kilometers
+    # @return [Hash{Symbol => Float}] frozen +{ min_lat:, max_lat:, min_lon:, max_lon: }+
+    def bounding_box(radius_km)
+      km_per_deg = Environ::Constants::KM_PER_DEGREE_LAT
+      lat_delta  = radius_km.to_f / km_per_deg
+      cos_lat    = [Math.cos(lat * Environ::Constants::DEG_TO_RAD).abs, Environ::Constants::MIN_POLAR_COS_LAT].max
+      lon_delta  = radius_km.to_f / (km_per_deg * cos_lat)
+
+      lat_range = Environ::Constants::LAT_RANGE
+      lon_range = Environ::Constants::LON_RANGE
+
+      {
+        min_lat: (lat - lat_delta).clamp(lat_range.begin, lat_range.end),
+        max_lat: (lat + lat_delta).clamp(lat_range.begin, lat_range.end),
+        min_lon: (lon - lon_delta).clamp(lon_range.begin, lon_range.end),
+        max_lon: (lon + lon_delta).clamp(lon_range.begin, lon_range.end)
+      }.freeze
+    end
+
     # Computes great-circle Haversine distance in kilometers between this
     # coordinate pair and +other+.
     #
