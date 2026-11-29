@@ -54,7 +54,12 @@ module Mtaani
 
     def setup_work
       @initialized_at = Time.now
-      self.class.log_info("#{APP_NAME} v#{@app_version} initialized (#{@host}:#{@port}).")
+      if db_exists?
+        Database.connect!(db_path: @db_path)
+        self.class.log_info("#{APP_NAME} v#{@app_version} initialized (#{@host}:#{@port}, db=#{@db_path}).")
+      else
+        self.class.log_warn("#{APP_NAME} v#{@app_version} initialized without database (#{@db_path} missing).")
+      end
     end
 
     def root_dir
@@ -83,9 +88,11 @@ module Mtaani
   end
 end
 
+require_relative "database"
 require_relative "geo_tag"
 require_relative "geo_place"
 require_relative "geo_data"
 require_relative "location_data"
 require_relative "place_data"
+require_relative "found_place"
 require_relative "found_place"

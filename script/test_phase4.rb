@@ -24,8 +24,8 @@ LocationDataCases::VALID_CASES.each do |tc|
   body = JSON.parse(res.body)
 
   raise "[#{tc[:label]}] expected 200, got #{code} (#{res.body})" unless code == 200
-  raise "[#{tc[:label]}] expected stub key to be absent" if body.key?("stub")
-  raise "[#{tc[:label]}] expected matched: false (no-op dataset)" unless body["matched"] == false
+raise "[#{tc[:label]}] expected stub key to be absent" if body.key?("stub")
+  raise "[#{tc[:label]}] expected boolean matched" unless [true, false].include?(body["matched"])
 
   expected_key = tc[:expected][:cache_key]
   raise "[#{tc[:label]}] cache_key: expected #{expected_key.inspect}, got #{body['cache_key'].inspect}" unless body["cache_key"] == expected_key
@@ -36,17 +36,15 @@ LocationDataCases::VALID_CASES.each do |tc|
   location = body["location"]
   raise "[#{tc[:label]}] missing location hash" unless location.is_a?(Hash)
 
-  expected_slots = { "nation" => [], "region" => [], "admins" => [], "local" => [], "features" => [] }
-
-  case expected_fmt
-  when "short", "long", "full"
-    raise "[#{tc[:label]}] expected empty #{expected_fmt} location keys, got #{location.inspect}" unless location == expected_slots
-  when "debug"
-    expected_debug = { "class" => "Mtaani::GeoData", "empty" => true, "frozen" => true }.merge(expected_slots)
-    raise "[#{tc[:label]}] expected empty debug location keys, got #{location.inspect}" unless location == expected_debug
+  %w[nation region admins local features].each do |slot|
+    raise "[#{tc[:label]}] missing slot #{slot}" unless location[slot].is_a?(Array)
   end
 
-  puts "PASS [HTTP 200]: #{tc[:label]} -> cache_key=#{body['cache_key']} format=#{body['format']}"
+  if expected_fmt == "debug"
+    raise "[#{tc[:label]}] expected debug metadata" unless location["class"] == "Mtaani::GeoData" && location["frozen"] == true
+  end
+
+  puts "PASS [HTTP 200]: #{tc[:label]} -> matched=#{body['matched']} cache_key=#{body['cache_key']} format=#{body['format']}"
 end
 
 # 2. Verify HTTP-applicable invalid fixture cases over live HTTP GET /locate (400 Bad Request)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../lib/mtaani/environ"
+require_relative "models/country"
 require_relative "models/place"
 
 # **************************************
@@ -33,7 +34,7 @@ module Mtaani
 
       anchor   = found_place.local || found_place.features.first
       geo_data = GeoData.new(
-        nation:   resolve_nation(anchor),
+        nation:   Country.locate(anchor),
         region:   resolve_region(anchor),
         admins:   resolve_admins(anchor),
         local:    resolve_local(found_place.local, target.target_geotag),
@@ -45,12 +46,7 @@ module Mtaani
 
     private
 
-    # Stub: resolves country name/code via Country aspect model.
-    def resolve_nation(_anchor)
-      []
-    end
-
-    # Stub: resolves first-order admin region via Admin1Region aspect model.
+        # Stub: resolves first-order admin region via Admin1Region aspect model.
     def resolve_region(_anchor)
       []
     end

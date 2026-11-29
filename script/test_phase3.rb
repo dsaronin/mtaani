@@ -11,7 +11,7 @@ env  = Mtaani::Environ.instance
 base = "http://#{env.host}:#{env.port}"
 
 # 1. Unit check on Environ#db_exists? and Environ#to_h
-raise "Expected db_exists? to be false before Phase 7" if env.db_exists?
+raise "Expected db_exists? to be true for seeded database" unless env.db_exists?
 
 health_hash = env.to_h
 raise "Environ#to_h missing status" unless health_hash[:status] == "ok"
@@ -26,7 +26,7 @@ body = JSON.parse(res.body)
 raise "Expected 200 from /health, got #{code}" unless code == 200
 raise "Expected status 'ok', got #{body['status']}" unless body["status"] == "ok"
 raise "Expected app 'MTAANI', got #{body['app']}" unless body["app"] == "MTAANI"
-raise "Expected db_exists false, got #{body['db_exists']}" unless body["db_exists"] == false
+raise "Expected db_exists true, got #{body['db_exists']}" unless body["db_exists"] == true
 raise "Expected parameters hash in /health" unless body["parameters"].is_a?(Hash) && body["parameters"]["precision"] == env.parameters.precision
 puts "PASS: GET /health -> 200 JSON with Environ state and parameters"
 
