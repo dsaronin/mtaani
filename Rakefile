@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "securerandom"
 
 VERSION_FILE = "lib/mtaani/version.rb"
@@ -58,3 +59,27 @@ task :packages do
     abort "Dependency check failed."
   end
 end
+
+namespace :db do
+
+  desc "Ingest GeoNames datasets into SQLite (e.g., rake 'db:ingest[US,TZ]')"
+  task :ingest, [:datasets] do |_t, args|
+    raw_inputs = [args[:datasets], *args.extras].compact
+    datasets   = raw_inputs.flat_map { |entry| entry.to_s.split(/[\s,]+/) }
+                           .map(&:strip)
+                           .reject(&:empty?)
+
+    abort "Usage: rake 'db:ingest[US,TZ]' (at least one dataset code required)" if datasets.empty?
+
+    require_relative "config/boot"
+    require_relative "app/importer"
+
+    env = Mtaani::Environ.instance
+    FileUtils.mkdir_p(env.staging_dir)
+    FileUtils.mkdir_p(File.dirname(env.db_path))
+
+    Mtaani::Environ.log_info("Environment ready (datasets=#{datasets.join(',')}, staging=#{env.staging_dir}, target=#{env.db_path})")
+  end
+
+
+end   # namespace

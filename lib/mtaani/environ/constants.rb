@@ -22,7 +22,16 @@ module Mtaani
       RADIUS_KM_RANGE      = (0.1..500.0).freeze
       CACHE_CAPACITY_RANGE = (1..1000).freeze
       NOISE_TIER_RANGE     = (0..4).freeze
-      ISO_ALPHA2_PATTERN   = /\A[A-Z]{2}\z/
+      ISO_ALPHA2_PATTERN     = /\A[A-Z]{2}\z/
+      ALL_COUNTRIES_DATASET  = "allCountries"
+      GEONAMES_DUMP_BASE_URL = "https://download.geonames.org/export/dump"
+      MAX_HTTP_REDIRECTS     = 5
+      GEONAMES_REFERENCE_FILES = {
+        countries:     "countryInfo.txt",
+        admin1:        "admin1CodesASCII.txt",
+        admin2:        "admin2Codes.txt",
+        feature_codes: "featureCodes_en.txt"
+      }.freeze
 
       # Domain Enumerations
       GRANULARITY_MODES = %i[population landmark].freeze
@@ -72,6 +81,17 @@ module Mtaani
       DEFAULT_PORT              = 9292
       DEFAULT_DB_PATH           = "data/geonames.sqlite3"
       DEFAULT_STAGING_DIR       = "tmp/staging"
+      STAGING_DB_FILENAME           = "geonames_staging.sqlite3"
+      INGEST_BATCH_SIZE             = 500
+      DEFAULT_FEATURE_WEIGHT        = 30
+      POPULATED_BASE_WEIGHT         = 60
+      MAJOR_POPULATION_THRESHOLD    = 100_000
+      NOTABLE_POPULATION_THRESHOLD  = 10_000
+      STANDARD_POPULATION_THRESHOLD = 500
+      MAJOR_FEATURE_CODES           = %w[P.PPLC P.PPLA L.PRK L.RESF].freeze
+      NOTABLE_FEATURE_CODES         = %w[P.PPLA2 P.PPLA3 L.RES L.RGNE S.MNMT S.RUIN S.MUS H.LK H.BAY H.FLLS T.MT T.PK].freeze
+      STANDARD_FEATURE_CLASSES      = %w[P L H T S].freeze
+      MINIMAL_EXCLUDED_CODES        = %w[S.BSTN S.BLDG S.FRM S.HSE S.ML S.PS S.RSTN R.RD R.ST].freeze
       DEFAULT_CONFIG_PATH       = "config/mtaani.yml"
       DB_BUSY_TIMEOUT_MS        = 5000
 
