@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "../lib/mtaani/environ"
+require_relative "models/admin1_region"
+require_relative "models/admin2_division"
 require_relative "models/country"
 require_relative "models/place"
 
@@ -32,11 +34,11 @@ module Mtaani
       found_place = Place.locate(target)
       return target.with(geo_data: GeoData.empty) if found_place.empty?
 
-      anchor   = found_place.local || found_place.features.first
+      anchor   = select_anchor(found_place, target.granularity)
       geo_data = GeoData.new(
         nation:   Country.locate(anchor),
-        region:   resolve_region(anchor),
-        admins:   resolve_admins(anchor),
+        region:   Admin1Region.locate(anchor),
+        admins:   Admin2Division.locate(anchor),
         local:    resolve_local(found_place.local, target.target_geotag),
         features: resolve_features(found_place.features, target.target_geotag)
       )
@@ -46,14 +48,13 @@ module Mtaani
 
     private
 
-        # Stub: resolves first-order admin region via Admin1Region aspect model.
-    def resolve_region(_anchor)
-      []
-    end
-
-    # Stub: resolves second-order admin division via Admin2Division aspect model.
-    def resolve_admins(_anchor)
-      []
+    # Selects the representative PlaceData record for administrative hierarchy lookup.
+    def select_anchor(found_place, granularity)
+      if granularity == Environ::Constants::GRANULARITY_MODES[1]
+        found_place.features.first || found_place.local
+      else
+        found_place.local || found_place.features.first
+      end
     end
 
     # Projects the matched local settlement into a single-element GeoPlace list.

@@ -13,12 +13,13 @@ def assert(condition, message)
   raise "ASSERTION FAILED: #{message}" unless condition
 end
 
-def build_query(lat:, lon:, local_radius_km: 5.0, feature_radius_km: 5.0, max_features: 5, noise_filter: 2, include_pplx: false)
+def build_query(lat:, lon:, granularity: :population, local_radius_km: 5.0, feature_radius_km: 5.0, max_features: 5, noise_filter: 2, include_pplx: false)
   Mtaani::LocationData.new_from_params(
     {
       lat: lat,
       lon: lon,
       precision: 5,
+      granularity: granularity,
       local_radius_km: local_radius_km,
       feature_radius_km: feature_radius_km,
       max_features: max_features,
@@ -72,7 +73,8 @@ begin
   assert(peak_gp.code == "T.PK" && peak_gp.distance > 10.0, "Pyramid Peak carries T.PK code and >10 km distance")
 
   assert(geo.nation == [Mtaani::GeoPlace.new(name: "United States", code: "US")], "hydrates nation slot")
-  assert(geo.region == [] && geo.admins == [], "stubbed region and admins slots remain []")
+  assert(geo.region == [Mtaani::GeoPlace.new(name: "California", code: "US.CA")], "hydrates region slot")
+  assert(geo.admins == [Mtaani::GeoPlace.new(name: "El Dorado County", code: "US.CA.017")], "hydrates admins slot")
   puts "PASS [LocationDataset GeoPlace attributes]: verified names, codes, and distances for local and features"
 
   # 3. Feature-only anchor fallback (found_place.local is nil; anchor falls back to features.first)
@@ -84,7 +86,8 @@ begin
   assert(forest_geo.local == [], "local slot is empty when no settlement is within local_radius_km")
   assert(forest_geo.features.first&.name == "Eldorado National Forest", "features slot populated via feature anchor")
   assert(forest_geo.nation == [Mtaani::GeoPlace.new(name: "United States", code: "US")], "hydrates nation slot")
-  assert(forest_geo.region == [] && forest_geo.admins == [], "stubbed region and admins slots remain []")
+  assert(forest_geo.region == [Mtaani::GeoPlace.new(name: "California", code: "US.CA")], "hydrates region slot")
+  assert(forest_geo.admins == [Mtaani::GeoPlace.new(name: "El Dorado County", code: "US.CA.017")], "hydrates admins slot")
   puts "PASS [LocationDataset feature-only fallback]: local=[], features populated cleanly"
 
   # 4. Settlement-only match (max_features: 0)

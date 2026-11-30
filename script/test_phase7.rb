@@ -58,10 +58,10 @@ begin
     kyburz_found.geo_data.features.map(&:name) == ["Eldorado National Forest", "Pyramid Peak", "South Fork American River"],
     "Hydrates features slot in priority order"
   )
-  assert(kyburz_found.geo_data.nation == [], "Stubbed nation slot returns []")
-  assert(kyburz_found.geo_data.region == [], "Stubbed region slot returns []")
-  assert(kyburz_found.geo_data.admins == [], "Stubbed admins slot returns []")
-  puts "PASS [LocationDataset]: resolves Place.locate into GeoData (local + features, stubbed admins)"
+  assert(kyburz_found.geo_data.nation == [GeoPlace.new(name: "United States", code: "US")], "Hydrates nation slot")
+  assert(kyburz_found.geo_data.region == [GeoPlace.new(name: "California", code: "US.CA")], "Hydrates region slot")
+  assert(kyburz_found.geo_data.admins == [GeoPlace.new(name: "El Dorado County", code: "US.CA.017")], "Hydrates admins slot")
+  puts "PASS [LocationDataset]: resolves Place.locate into GeoData across all five slots"
 
   # 2. Unmatched lookup: cache miss -> dataset miss -> not cached
   ocean_query   = LocationData.new_from_params({ lat: "0.0", lon: "-150.0" })
