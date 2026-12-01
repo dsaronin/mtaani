@@ -74,11 +74,16 @@ namespace :db do
     require_relative "config/boot"
     require_relative "app/importer"
 
-    env = Mtaani::Environ.instance
-    FileUtils.mkdir_p(env.staging_dir)
-    FileUtils.mkdir_p(File.dirname(env.db_path))
+    force   = %w[1 true yes].include?(ENV["FORCE"].to_s.strip.downcase)
+    summary = Mtaani::Importer.new(datasets: datasets, force: force).run
 
-    Mtaani::Environ.log_info("Environment ready (datasets=#{datasets.join(',')}, staging=#{env.staging_dir}, target=#{env.db_path})")
+    puts "MTAANI Ingestion Summary:"
+    puts "  Datasets:      #{summary[:datasets].join(', ')}"
+    puts "  Target DB:     #{summary[:target_db_path]}"
+    puts "  Elapsed:       #{summary[:elapsed_seconds]}s"
+    summary[:counts].each do |table, count|
+      puts format("  %-14s %d", "#{table}:", count)
+    end
   end
 
 

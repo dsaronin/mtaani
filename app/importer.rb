@@ -105,6 +105,13 @@ module Mtaani
 
       elapsed_seconds = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at).round(2)
 
+      Environ.log_info(
+        "Ingestion complete: target=#{promoted_path}, elapsed=#{elapsed_seconds}s, " \
+        "countries=#{counts[:countries]}, admin1=#{counts[:admin1_regions]}, " \
+        "admin2=#{counts[:admin2_divisions]}, feature_codes=#{counts[:feature_codes]}, " \
+        "places=#{counts[:places]}"
+      )
+
       {
         datasets: @datasets.dup,
         staging_db: staging_db,
