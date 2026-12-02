@@ -34,13 +34,61 @@ module Mtaani
       }.freeze
 
       # Domain Enumerations
-      GRANULARITY_MODES = %i[population landmark].freeze
       FORMAT_MODES      = %i[short long full debug].freeze
 
       # Text Formatting Constants
       DISPLAY_LABEL_WIDTH = -20
       NIL_DISPLAY         = "nil"
 
+      # ********************************************************
+      # ***  IMPORTER-LOADER ***********************************
+      # ********************************************************
+      # GeoNames TSV Column Offsets (0-indexed)
+      # ********************************************************
+      GEONAMES_PLACE_COLS = {
+        geoname_id:        0,
+        name:              1,
+        ascii_name:        2,
+        alternate_names:   3,
+        latitude:          4,
+        longitude:         5,
+        feature_class:     6,
+        feature_code:      7,
+        country_code:      8,
+        cc2:               9,
+        admin1_code:      10,
+        admin2_code:      11,
+        admin3_code:      12,
+        admin4_code:      13,
+        population:       14,
+        elevation:        15,
+        dem:              16,
+        timezone:         17,
+        modification_date: 18
+      }.freeze
+
+      GEONAMES_COUNTRY_COLS = {
+        iso:        0,
+        name:       4,
+        geoname_id: 16
+      }.freeze
+
+      GEONAMES_ADMIN_COLS = {
+        code:       0,
+        name:       1,
+        ascii_name: 2,
+        geoname_id: 3
+      }.freeze
+
+      GEONAMES_FEATURE_CODE_COLS = {
+        code:        0,
+        name:        1,
+        description: 2
+      }.freeze
+
+      # --------------------------------------------------------
+      # ***  vvvvvvvvv   ***  DEPRECATED ***  vvvvvvvvv   ***
+      # --------------------------------------------------------
       NOISE_TIERS = {
         0 => { key: :none,     label: "none",     description: "All GeoNames records unfiltered" }.freeze,
         1 => { key: :minimal,  label: "minimal",  description: "Excludes micro-infrastructure noise" }.freeze,
@@ -53,7 +101,12 @@ module Mtaani
         acc[meta[:key]] = level
       end.freeze
 
+      GRANULARITY_MODES = %i[population landmark].freeze
+
+      # --------------------------------------------------------
       # Ranked Feature Preference Weights (higher weight = higher priority within feature_radius_km)
+      # ***  vvvvvvvvv   ***  DEPRECATED ***  vvvvvvvvv   ***
+      # --------------------------------------------------------
       FEATURE_PRIORITY_WEIGHTS = {
         "L.PRK"  => 100,
         "L.RESF" => 100,
