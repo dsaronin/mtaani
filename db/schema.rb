@@ -11,7 +11,7 @@ module Mtaani
   module Schema
 # **************************************
 
-    CORE_TABLES    = %w[countries admin1_regions admin2_divisions feature_codes pareto_whitelist places].freeze
+    CORE_TABLES    = %w[countries admin1_regions admin2_divisions feature_codes places].freeze
     VIRTUAL_TABLES = %w[places_rtree].freeze
     ALL_RELATIONS  = (CORE_TABLES + VIRTUAL_TABLES).freeze
 
@@ -60,12 +60,6 @@ module Mtaani
           feature_class TEXT NOT NULL,
           feature_code  TEXT NOT NULL,
           name          TEXT NOT NULL
-        );
-      SQL
-
-      conn.execute(<<~SQL)
-        CREATE TABLE IF NOT EXISTS pareto_whitelist (
-          code TEXT PRIMARY KEY NOT NULL
         );
       SQL
 

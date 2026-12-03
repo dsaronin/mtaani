@@ -18,7 +18,7 @@ module Mtaani
   # 1. Validate & normalize requested dataset codes (e.g., "US", "TZ", "allCountries").
   # 2. Download & unpack raw GeoNames archives into +staging_dir+ via +Importer::Downloader+.
   # 3. Create clean staging SQLite database and base tables (#prepare_staging).
-  # 4. Stream TSV records, classify noise/weights, and batch-insert via +Importer::Loader+.
+  # 4. Stream TSV records in a single pass, resolve structural domain tiers, apply static whitelist/blacklist/popularity gates, and batch-insert via +Importer::Loader+. 
   # 5. Build B-tree indexes and +places_rtree+ spatial virtual table (#build_indexes).
   # 6. Verify required relations and SQLite +integrity_check+ (#validate_db).
   # 7. Disconnect active pool and atomically swap staging file over +target_db_path+ (#promote_staging).
@@ -109,7 +109,9 @@ module Mtaani
         "Ingestion complete: target=#{promoted_path}, elapsed=#{elapsed_seconds}s, " \
         "countries=#{counts[:countries]}, admin1=#{counts[:admin1_regions]}, " \
         "admin2=#{counts[:admin2_divisions]}, feature_codes=#{counts[:feature_codes]}, " \
-        "places=#{counts[:places]}"
+        "places=#{counts[:places]} (whitelist=#{counts[:admitted_whitelist]}, " \
+        "popularity=#{counts[:admitted_popularity]}, rejected_blacklist=#{counts[:rejected_blacklist]}, " \
+        "rejected_unpopular=#{counts[:rejected_unpopular]})"
       )
 
       {

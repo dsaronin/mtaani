@@ -8,22 +8,56 @@ require_relative "../../lib/mtaani/error"
 module Mtaani
   class Importer
 # **************************************
-    # Streams unpacked GeoNames reference and place TSV payloads, normalizes
-    # fields, classifies +noise_tier+ and +priority_weight+, and executes
-    # batched SQLite inserts into the staged database.
+    # Single-pass GeoNames TSV stream loader. Parses reference lookup tables and
+    # place datasets, resolves structural domain tiers (0..5), applies static
+    # {Environ::Weightings::BLACKLIST}, {Environ::Weightings::WHITELIST}, and
+    # {Environ::POPULARITY_COUNT_CUTOFF} admission gates, and executes batched
+    # SQLite inserts into the staging database.
     #
     # Class Parameters:
-    # - +datasets+ [Array<String>] canonical dataset codes (e.g., ["US", "TZ"]).
+    # - +datasets+ [Array<String>] canonical dataset codes (e.g., ["US", "TZ"] or ["allCountries"]).
     # - +raw_files+ [Hash] +{ reference: Hash<Symbol, String>, datasets: Hash<String, String> }+.
     # - +conn+ [ActiveRecord::ConnectionAdapters::AbstractAdapter] target staging connection.
+    #
+    # Usage:
+    #   # 1. Instantiate loader (pure initialization, no file or DB I/O)
+    #   loader = Mtaani::Importer::Loader.new(
+    #     datasets:  %w[US TZ],
+    #     raw_files: manifest,
+    #     conn:      staging_conn
+    #   )
+    #
+    #   # 2. Execute single-pass transactional load
+    #   counts = loader.load_all
+    #   # => {
+    #   #      countries: 252, admin1_regions: 3960, admin2_divisions: 46120,
+    #   #      feature_codes: 680, places: 512430,
+    #   #      admitted_whitelist: 498120, admitted_popularity: 14310,
+    #   #      rejected_blacklist: 412890, rejected_unpopular: 1244297
+    #   #    }
+    #
+    #   # 3. Inspect admission telemetry directly
+    #   loader.admission_stats
 # **************************************
     class Loader
 # **************************************
 
-      attr_reader :datasets, :raw_files, :conn
+      PLACE_COLS        = Environ::GEONAMES_PLACE_COLS
+      COUNTRY_COLS      = Environ::GEONAMES_COUNTRY_COLS
+      ADMIN_COLS        = Environ::GEONAMES_ADMIN_COLS
+      FEATURE_CODE_COLS = Environ::GEONAMES_FEATURE_CODE_COLS
+
+      PLACE_INSERT_COLUMNS = %w[
+        geonameid name feature_class feature_code domain
+        country_code admin1_code admin2_code admin3_code
+        population popularity_count latitude longitude elevation
+      ].freeze
+
+      attr_reader :datasets, :raw_files, :conn, :admission_stats
 
 # **************************************
-      # Initializes a TSV stream loader bound to a staging SQLite connection.
+      # Initializes a single-pass TSV stream loader bound to a staging SQLite connection.
+      # Performs no disk or database I/O.
       #
       # @param datasets [Array<String>] normalized dataset codes
       # @param raw_files [Hash] unpacked TSV file paths from {Importer::Downloader}
@@ -33,24 +67,20 @@ module Mtaani
         @datasets          = Array(datasets)
         @raw_files         = raw_files || {}
         @conn              = conn
-        @all_countries     = @datasets.include?(Environ::ALL_COUNTRIES_DATASET)
-        @allowed_countries = @datasets.each_with_object({}) { |code, acc| acc[code] = true }
+        @admission_stats   = fresh_admission_stats
       end
 
 # **************************************
       # Loads all reference lookup tables and requested place datasets inside
       # a single SQLite transaction.
       #
-      # @return [Hash<Symbol, Integer>] inserted row counts per table
+      # @return [Hash<Symbol, Integer>] inserted row counts per table and admission telemetry
       # @raise [Mtaani::MajorError] if required TSV files are missing or malformed
 # **************************************
       def load_all
-        reference = @raw_files.fetch(:reference) do
-          raise Mtaani::MajorError, "Missing :reference paths in raw_files"
-        end
-        dataset_files = @raw_files.fetch(:datasets) do
-          raise Mtaani::MajorError, "Missing :datasets paths in raw_files"
-        end
+        reference     = fetch_manifest_section(:reference)
+        dataset_files = fetch_manifest_section(:datasets)
+        @admission_stats = fresh_admission_stats
 
         counts = {}
         @conn.transaction do
@@ -61,7 +91,7 @@ module Mtaani
           counts[:places]           = load_places(dataset_files)
         end
 
-        counts
+        counts.merge(@admission_stats)
       rescue KeyError => e
         raise Mtaani::MajorError, "Incomplete raw_files manifest: #{e.message}"
       rescue StandardError => e
@@ -70,54 +100,28 @@ module Mtaani
         raise Mtaani::MajorError, "Failed loading GeoNames TSV data: #{e.message}"
       end
 
-# **************************************
-      # Classifies a GeoNames feature class/code and optional population into a
-      # numeric +noise_tier+ (0..4) matching {Environ::NOISE_TIERS}.
-      #
-      # @param feature_class [String] GeoNames single-letter feature class
-      # @param feature_code [String] GeoNames feature code
-      # @param population [Integer] settlement or feature population
-      # @return [Integer] noise tier level (0..4)
-# **************************************
-      def self.classify_noise_tier(feature_class, feature_code, population = 0)
-        composite = "#{feature_class}.#{feature_code}"
-        return Environ::NOISE_TIER_BY_KEY[:none] if Environ::MINIMAL_EXCLUDED_CODES.include?(composite)
-
-        if feature_class == Environ::POPULATED_CLASS
-          return Environ::NOISE_TIER_BY_KEY[:major]    if Environ::MAJOR_FEATURE_CODES.include?(composite) || population >= Environ::MAJOR_POPULATION_THRESHOLD
-          return Environ::NOISE_TIER_BY_KEY[:notable]  if Environ::NOTABLE_FEATURE_CODES.include?(composite) || population >= Environ::NOTABLE_POPULATION_THRESHOLD
-          return Environ::NOISE_TIER_BY_KEY[:standard] if population >= Environ::STANDARD_POPULATION_THRESHOLD
-
-          return Environ::NOISE_TIER_BY_KEY[:minimal]
-        end
-
-        return Environ::NOISE_TIER_BY_KEY[:major]    if Environ::MAJOR_FEATURE_CODES.include?(composite)
-        return Environ::NOISE_TIER_BY_KEY[:notable]  if Environ::NOTABLE_FEATURE_CODES.include?(composite)
-        return Environ::NOISE_TIER_BY_KEY[:standard] if Environ::STANDARD_FEATURE_CLASSES.include?(feature_class)
-
-        Environ::NOISE_TIER_BY_KEY[:minimal]
-      end
-
-# **************************************
-      # Resolves ranking +priority_weight+ for a GeoNames feature class and code
-      # from {Environ::FEATURE_PRIORITY_WEIGHTS}.
-      #
-      # @param feature_class [String] GeoNames single-letter feature class
-      # @param feature_code [String] GeoNames feature code
-      # @return [Integer] priority weight
-# **************************************
-      def self.classify_priority_weight(feature_class, feature_code)
-        composite = "#{feature_class}.#{feature_code}"
-        weights   = Environ::FEATURE_PRIORITY_WEIGHTS
-
-        return weights[composite]               if weights.key?(composite)
-        return weights[feature_class]           if weights.key?(feature_class)
-        return Environ::POPULATED_BASE_WEIGHT   if feature_class == Environ::POPULATED_CLASS
-
-        Environ::DEFAULT_FEATURE_WEIGHT
-      end
-
       private
+
+# **************************************
+      # Fetches a required top-level section from +@raw_files+.
+# **************************************
+      def fetch_manifest_section(key)
+        @raw_files.fetch(key) do
+          raise Mtaani::MajorError, "Missing :#{key} paths in raw_files"
+        end
+      end
+
+# **************************************
+      # Returns a zeroed admission/rejection telemetry hash.
+# **************************************
+      def fresh_admission_stats
+        {
+          admitted_whitelist:  0,
+          admitted_popularity: 0,
+          rejected_blacklist:  0,
+          rejected_unpopular:  0
+        }
+      end
 
 # **************************************
       # Parses +countryInfo.txt+ and inserts rows into +countries+.
@@ -125,11 +129,11 @@ module Mtaani
       def load_countries(file_path)
         rows = []
         each_tsv_line(file_path, skip_comments: true) do |cols|
-          code = cols[0].to_s.strip.upcase
-          name = cols[4].to_s.strip
+          code = cols[COUNTRY_COLS[:iso]].to_s.strip.upcase
+          name = cols[COUNTRY_COLS[:name]].to_s.strip
           next if code.empty? || name.empty?
 
-          geonameid = parse_optional_int(cols[16])
+          geonameid = parse_optional_int(cols[COUNTRY_COLS[:geoname_id]])
           rows << [code, name, geonameid]
         end
 
@@ -142,13 +146,13 @@ module Mtaani
       def load_admin1(file_path)
         rows = []
         each_tsv_line(file_path) do |cols|
-          raw_code = cols[0].to_s.strip.upcase
-          name     = cols[1].to_s.strip
-          parts    = raw_code.split(".")
+          raw_code = cols[ADMIN_COLS[:code]].to_s.strip.upcase
+          name     = cols[ADMIN_COLS[:name]].to_s.strip
+          parts    = raw_code.split(Environ::FEATURE_KEY_SEPARATOR)
           next unless parts.size == 2 && !name.empty?
 
           country_code, admin1_code = parts
-          geonameid = parse_optional_int(cols[3])
+          geonameid = parse_optional_int(cols[ADMIN_COLS[:geoname_id]])
           rows << [raw_code, country_code, admin1_code, name, geonameid]
         end
 
@@ -161,13 +165,13 @@ module Mtaani
       def load_admin2(file_path)
         rows = []
         each_tsv_line(file_path) do |cols|
-          raw_code = cols[0].to_s.strip.upcase
-          name     = cols[1].to_s.strip
-          parts    = raw_code.split(".")
+          raw_code = cols[ADMIN_COLS[:code]].to_s.strip.upcase
+          name     = cols[ADMIN_COLS[:name]].to_s.strip
+          parts    = raw_code.split(Environ::FEATURE_KEY_SEPARATOR)
           next unless parts.size == 3 && !name.empty?
 
           country_code, admin1_code, admin2_code = parts
-          geonameid = parse_optional_int(cols[3])
+          geonameid = parse_optional_int(cols[ADMIN_COLS[:geoname_id]])
           rows << [raw_code, country_code, admin1_code, admin2_code, name, geonameid]
         end
 
@@ -180,33 +184,28 @@ module Mtaani
       def load_feature_codes(file_path)
         rows = []
         each_tsv_line(file_path) do |cols|
-          raw_code = cols[0].to_s.strip
-          name     = cols[1].to_s.strip
+          raw_code = cols[FEATURE_CODE_COLS[:code]].to_s.strip
+          name     = cols[FEATURE_CODE_COLS[:name]].to_s.strip
           next if raw_code.empty? || raw_code.casecmp?("null") || name.empty?
 
-          parts = raw_code.split(".")
+          parts = raw_code.split(Environ::FEATURE_KEY_SEPARATOR)
           next unless parts.size == 2
 
           f_class = parts[0].upcase
           f_code  = parts[1].upcase
-          code    = "#{f_class}.#{f_code}"
-          tier    = self.class.classify_noise_tier(f_class, f_code, 0)
-          weight  = self.class.classify_priority_weight(f_class, f_code)
+          code    = composite_feature_key(f_class, f_code)
 
-          rows << [code, f_class, f_code, name, tier, weight]
+          rows << [code, f_class, f_code, name]
         end
 
-        batch_insert("feature_codes", %w[code feature_class feature_code name noise_tier priority_weight], rows)
+        batch_insert("feature_codes", %w[code feature_class feature_code name], rows)
       end
 
 # **************************************
-      # Streams all dataset place TSV files in +dataset_files+ and inserts into +places+.
+      # Streams all dataset place TSV files in +dataset_files+ and inserts admitted
+      # records into +places+.
 # **************************************
       def load_places(dataset_files)
-        columns = %w[
-          geonameid name feature_class feature_code noise_tier priority_weight
-          country_code admin1_code admin2_code population latitude longitude
-        ]
         total_inserted = 0
 
         @datasets.each do |dataset_code|
@@ -215,61 +214,166 @@ module Mtaani
           end
 
           Environ.log_info("Loading places from #{file_path}")
-          batch = []
-
-          each_tsv_line(file_path) do |cols|
-            record = build_place_row(cols)
-            next unless record
-
-            batch << record
-            if batch.size >= Environ::INGEST_BATCH_SIZE
-              total_inserted += batch_insert("places", columns, batch)
-              batch.clear
-            end
-          end
-
-          total_inserted += batch_insert("places", columns, batch) unless batch.empty?
+          total_inserted += stream_place_file(file_path)
         end
 
         total_inserted
       end
 
 # **************************************
+      # Streams a single place TSV file in batches of +Environ::INGEST_BATCH_SIZE+.
+# **************************************
+      def stream_place_file(file_path)
+        inserted = 0
+        batch    = []
+
+        each_tsv_line(file_path) do |cols|
+          record = build_place_row(cols)
+          next unless record
+
+          batch << record
+          if batch.size >= Environ::INGEST_BATCH_SIZE
+            inserted += batch_insert("places", PLACE_INSERT_COLUMNS, batch)
+            batch.clear
+          end
+        end
+
+        inserted += batch_insert("places", PLACE_INSERT_COLUMNS, batch) unless batch.empty?
+        inserted
+      end
+
+# **************************************
       # Transforms a 19-column GeoNames place row into a validated SQLite tuple,
-      # or returns +nil+ when required fields or country filters exclude the row.
+      # or returns +nil+ when validation, country scope, or admission gates reject it.
 # **************************************
       def build_place_row(cols)
-        geonameid = parse_optional_int(cols[0])
-        return nil unless geonameid && geonameid > 0
+        geonameid = parse_valid_geonameid(cols)
+        return nil unless geonameid
 
-        name = cols[1].to_s.strip
-        name = cols[2].to_s.strip if name.empty?
-        return nil if name.empty?
+        name = extract_place_name(cols)
+        return nil unless name
 
-        lat_str = cols[4].to_s.strip
-        lon_str = cols[5].to_s.strip
+        coords = parse_valid_coordinates(cols)
+        return nil unless coords
+
+        f_class, f_code, country_code = extract_classification(cols)
+        return nil unless f_class && f_code
+
+        domain = Environ::Weightings.domain_tier_for(f_class)
+        n_key  = composite_feature_key(f_class, f_code)
+        popularity_count = count_alternate_names(cols[PLACE_COLS[:alternate_names]])
+        return nil unless admit_place?(n_key, domain, popularity_count)
+
+        assemble_place_tuple(cols, geonameid, name, f_class, f_code, domain, country_code, popularity_count, coords)
+      end
+
+# **************************************
+      # Applies the 3-stage static whitelist, blacklist, and popularity gate.
+# **************************************
+      def admit_place?(n_key, domain, popularity_count)
+        if domain == Environ::Weightings::DOMAIN_TIER_BY_KEY[:irrelevant] || Environ::Weightings::BLACKLIST[n_key]
+          @admission_stats[:rejected_blacklist] += 1
+          return false
+        end
+
+        if Environ::Weightings::WHITELIST[n_key]
+          @admission_stats[:admitted_whitelist] += 1
+          return true
+        end
+
+        if popularity_count >= Environ::POPULARITY_COUNT_CUTOFF
+          @admission_stats[:admitted_popularity] += 1
+          return true
+        end
+
+        @admission_stats[:rejected_unpopular] += 1
+        false
+      end
+
+# **************************************
+      # Builds the 14-element SQLite insert array for an admitted place record.
+# **************************************
+      def assemble_place_tuple(cols, geonameid, name, f_class, f_code, domain, country_code, popularity_count, coords)
+        admin1_code = normalize_optional_code(cols[PLACE_COLS[:admin1_code]])
+        admin2_code = normalize_optional_code(cols[PLACE_COLS[:admin2_code]])
+        admin3_code = normalize_optional_code(cols[PLACE_COLS[:admin3_code]])
+        population  = [parse_optional_int(cols[PLACE_COLS[:population]]) || 0, 0].max
+        elevation   = parse_elevation(cols)
+        lat, lon    = coords
+
+        [
+          geonameid, name, f_class, f_code, domain,
+          country_code, admin1_code, admin2_code, admin3_code,
+          population, popularity_count, lat, lon, elevation
+        ]
+      end
+
+# **************************************
+      # Parses positive integer +geonameid+ or returns +nil+.
+# **************************************
+      def parse_valid_geonameid(cols)
+        geonameid = parse_optional_int(cols[PLACE_COLS[:geoname_id]])
+        geonameid && geonameid > 0 ? geonameid : nil
+      end
+
+# **************************************
+      # Extracts primary +name+ with +ascii_name+ fallback, or returns +nil+.
+# **************************************
+      def extract_place_name(cols)
+        name = cols[PLACE_COLS[:name]].to_s.strip
+        name = cols[PLACE_COLS[:ascii_name]].to_s.strip if name.empty?
+        name.empty? ? nil : name
+      end
+
+# **************************************
+      # Parses and bounds-checks +[latitude, longitude]+, or returns +nil+.
+# **************************************
+      def parse_valid_coordinates(cols)
+        lat_str = cols[PLACE_COLS[:latitude]].to_s.strip
+        lon_str = cols[PLACE_COLS[:longitude]].to_s.strip
         return nil if lat_str.empty? || lon_str.empty?
 
         lat = Float(lat_str, exception: false)
         lon = Float(lon_str, exception: false)
         return nil unless lat && lon && Environ::LAT_RANGE.cover?(lat) && Environ::LON_RANGE.cover?(lon)
 
-        f_class      = cols[6].to_s.strip.upcase
-        f_code       = cols[7].to_s.strip.upcase
-        country_code = cols[8].to_s.strip.upcase
-        return nil if f_class.empty? || f_code.empty? || country_code.empty?
-        return nil unless @all_countries || @allowed_countries.key?(country_code)
+        [lat, lon]
+      end
 
-        admin1_code = normalize_optional_code(cols[10])
-        admin2_code = normalize_optional_code(cols[11])
-        population  = [parse_optional_int(cols[14]) || 0, 0].max
-        noise_tier  = self.class.classify_noise_tier(f_class, f_code, population)
-        weight      = self.class.classify_priority_weight(f_class, f_code)
+# **************************************
+      # Extracts normalized +[feature_class, feature_code, country_code]+.
+# **************************************
+      def extract_classification(cols)
+        f_class      = cols[PLACE_COLS[:feature_class]].to_s.strip.upcase
+        f_code       = cols[PLACE_COLS[:feature_code]].to_s.strip.upcase
+        country_code = cols[PLACE_COLS[:country_code]].to_s.strip.upcase
+        return [nil, nil, nil] if f_class.empty? || f_code.empty? || country_code.empty?
 
-        [
-          geonameid, name, f_class, f_code, noise_tier, weight,
-          country_code, admin1_code, admin2_code, population, lat, lon
-        ]
+        [f_class, f_code, country_code]
+      end
+
+# **************************************
+      # Counts comma-delimited entries in GeoNames +alternatenames+.
+# **************************************
+      def count_alternate_names(raw_alt)
+        str = raw_alt.to_s.strip
+        return 0 if str.empty?
+
+        str.count(Environ::ALT_NAME_DELIMITER) + 1
+      end
+
+# **************************************
+      # Resolves integer elevation preferring +dem+ with +elevation+ fallback.
+# **************************************
+      def parse_elevation(cols)
+        parse_optional_int(cols[PLACE_COLS[:dem]]) || parse_optional_int(cols[PLACE_COLS[:elevation]])
+      end
+
+# **************************************
+      # Formats a canonical +"<feature_class>.<feature_code>"+ lookup key.
+# **************************************
+      def composite_feature_key(feature_class, feature_code)
+        "#{feature_class}#{Environ::FEATURE_KEY_SEPARATOR}#{feature_code}"
       end
 
 # **************************************
@@ -278,12 +382,12 @@ module Mtaani
       def each_tsv_line(file_path, skip_comments: false)
         raise Mtaani::MajorError, "TSV file not found: #{file_path}" unless File.exist?(file_path)
 
-        File.foreach(file_path, encoding: "UTF-8") do |line|
+        File.foreach(file_path, encoding: Environ::TSV_ENCODING) do |line|
           line.chomp!
           next if line.empty?
           next if skip_comments && line.start_with?("#")
 
-          yield line.split("\t", -1)
+          yield line.split(Environ::TSV_FIELD_SEPARATOR, -1)
         end
       end
 

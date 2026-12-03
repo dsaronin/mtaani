@@ -94,6 +94,7 @@ module Mtaani
       TSV_FIELD_SEPARATOR              = "\t"
       TSV_ENCODING                     = "UTF-8"
       FEATURE_KEY_SEPARATOR            = "."
+      ALT_NAME_DELIMITER               = ","
       PARETO_KEY_PAD                   = 10
       PARETO_COUNT_PAD                 = 10
 
