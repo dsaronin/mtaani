@@ -75,9 +75,6 @@ module Mtaani
         "P.PPLR"  => 30,
         "P.PPLL"  => 25,
         "P.PPLF"  => 20,
-        "P.PPLQ"  => 10,
-        "P.PPLW"  => 10,
-        "P.PPLH"  => 10,
 
         # Major — Hydrographic (H)
         "H.FLLS"  => 95,
@@ -93,8 +90,6 @@ module Mtaani
         "H.ESTY"  => 30,
         "H.MRSH"  => 25,
         "H.SWMP"  => 25,
-        "H.WTRH"  => 15,
-        "H.PNDI"  => 10,
 
         # Major — Protected Reserves & Areas (L)
         "L.RESN"  => 80,
@@ -104,14 +99,9 @@ module Mtaani
         "L.PRK"   => 45,
         "L.AMUS"  => 40,
         "L.BTL"   => 35,
-        "L.RES"   => 35,
         "L.CMN"   => 30,
         "L.RESV"  => 28,
-        "L.AREA"  => 22,
         "L.RESH"  => 18,
-        "L.MILB"  => 15,
-        "L.INDP"  => 10,
-        "L.GRAZ"  => 8,
 
         # Minor — Structures (S)
         "S.AIRP"  => 95,
@@ -126,14 +116,6 @@ module Mtaani
         "S.RUIN"  => 55,
         "S.TOWR"  => 50,
         "S.MUS"   => 45,
-        "S.TMPL"  => 35,
-        "S.MSQE"  => 30,
-        "S.CH"    => 30,
-        "S.HTL"   => 15,
-        "S.BLDG"  => 10,
-        "S.SCH"   => 10,
-        "S.HSP"   => 10,
-        "S.PO"    => 10,
 
         # Minor — Landforms (T)
         "T.PK"    => 95,
@@ -149,8 +131,6 @@ module Mtaani
         "T.HLL"   => 45,
         "T.BCH"   => 35,
         "T.DUNE"  => 25,
-        "T.PLN"   => 18,
-        "T.MDFL"  => 10,
 
         # Trivial — Transit, Vegetation, Undersea (R, V, U)
         "R.FY"    => 60,
@@ -158,16 +138,9 @@ module Mtaani
         "R.FORD"  => 50,
         "V.MDW"   => 45,
         "R.REST"  => 40,
-        "U.RF"    => 35,
         "V.GRV"   => 32,
-        "V.VIN"   => 30,
         "V.FRST"  => 25,
-        "U.SHOL"  => 20,
-        "R.JCT"   => 18,
-        "V.HTH"   => 15,
-        "V.GRSL"  => 12,
-        "V.SCRB"  => 10,
-        "V.CULT"  => 8
+        "R.JCT"   => 18
       }.freeze
 
       # Class-Level & Global Fallback Weights
@@ -185,8 +158,8 @@ module Mtaani
 
       DEFAULT_SUBTYPE_WEIGHT = 5
 
-      # Pinned District & Settlement Sub-Types
-      PINNED_WHITELIST_CODES = %w[
+      # District & Settlement Sub-Types for seeding WHITELIST
+      SEED_WHITELIST_CODES = %w[
         A.ADM3
         P.PPL
         P.PPLA
@@ -196,6 +169,111 @@ module Mtaani
         P.PPLC
         P.PPLX
       ].freeze
+
+      # Explicitly Excluded Sub-Types (rejected even when popularity_count >= POPULARITY_COUNT_CUTOFF)
+      BLACKLIST = {
+        # Settlement — Abandoned
+        "P.PPLQ"  => true,
+
+        # Major — Linear Waterways, Wells, Tanks & Broad/Industrial Areas
+        "H.STM"   => true,
+        "H.WLL"   => true,
+        "H.CNL"   => true,
+        "H.RSVT"  => true,
+        "H.CHN"   => true,
+        "H.STMB"  => true,
+        "H.RPDS"  => true,
+        "H.GLCR"  => true,
+        "L.OILF"  => true,
+        "L.AREA"  => true,
+        "L.INDS"  => true,
+        "L.RES"   => true,
+        "L.RGNE"  => true,
+
+        # Minor — Cemeteries, Abandoned Structures, Utility/Local Clutter & Linear/Broad Landforms
+        "S.CMTY"  => true,
+        "S.PO"    => true,
+        "S.FRM"   => true,
+        "S.RECG"  => true,
+        "S.AIRH"  => true,
+        "S.AIRQ"  => true,
+        "S.SWT"   => true,
+        "S.HSE"   => true,
+        "S.REST"  => true,
+        "S.CMPQ"  => true,
+        "S.RSTNQ" => true,
+        "S.STNM"  => true,
+        "S.FRMQ"  => true,
+        "S.LNDF"  => true,
+        "S.BCN"   => true,
+        "T.VAL"   => true,
+        "T.RDGE"  => true,
+        "T.PLN"   => true,
+        "T.BAR"   => true,
+        "T.DPR"   => true,
+        "T.MTS"   => true,
+
+        # Trivial — Junctions, Linear Routes, Cultivated Land & Undersea Features
+        "R.RDJCT" => true,
+        "R.TRL"   => true,
+        "R.RD"    => true,
+        "V.VIN"   => true,
+        "V.CULT"  => true,
+        "U.FLTU"  => true,
+        "U.BSNU"  => true,
+        "U.RFU"   => true,
+        "U.SHLU"  => true
+      }.freeze
+
+      # Curated Table Whitelist Codes (✔)
+      CURATED_WHITELIST_CODES = %w[
+        P.PPL
+        P.PPLX
+        H.LK
+        H.RSV
+        H.SPNG
+        H.BAY
+        H.SWMP
+        H.INLT
+        H.OVF
+        H.HBR
+        L.PRK
+        L.RESF
+        S.DAM
+        S.CMP
+        S.AIRP
+        S.BDG
+        S.MUS
+        S.AIRF
+        S.MAR
+        S.STDM
+        S.ARCH
+        S.LTHSE
+        S.WHRF
+        S.SQR
+        S.HSTS
+        S.RSTN
+        T.MT
+        T.ISL
+        T.CAPE
+        T.GAP
+        T.CLF
+        T.HLL
+        T.BCH
+        V.FRST
+        R.TNL
+      ].freeze
+
+      # Unconditionally Admitted Sub-Types (Union of Seed, Curated Table, and Subtype Weight Keys minus Blacklist)
+      WHITELIST = (
+        SEED_WHITELIST_CODES +
+        CURATED_WHITELIST_CODES +
+        SUBTYPE_WEIGHTS.keys
+      ).uniq
+       .reject { |code| BLACKLIST[code] }
+       .sort
+       .each_with_object({}) { |code, acc| acc[code] = true }
+       .freeze
 
       # Lookup Helpers
       def self.domain_tier_for(feature_class)

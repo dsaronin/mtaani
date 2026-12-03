@@ -11,7 +11,7 @@ module Mtaani
   module Schema
 # **************************************
 
-    CORE_TABLES    = %w[countries admin1_regions admin2_divisions feature_codes places].freeze
+    CORE_TABLES    = %w[countries admin1_regions admin2_divisions feature_codes pareto_whitelist places].freeze
     VIRTUAL_TABLES = %w[places_rtree].freeze
     ALL_RELATIONS  = (CORE_TABLES + VIRTUAL_TABLES).freeze
 
@@ -56,29 +56,35 @@ module Mtaani
 
       conn.execute(<<~SQL)
         CREATE TABLE IF NOT EXISTS feature_codes (
-          code            TEXT PRIMARY KEY NOT NULL,
-          feature_class   TEXT NOT NULL,
-          feature_code    TEXT NOT NULL,
-          name            TEXT NOT NULL,
-          noise_tier      INTEGER NOT NULL,
-          priority_weight INTEGER NOT NULL
+          code          TEXT PRIMARY KEY NOT NULL,
+          feature_class TEXT NOT NULL,
+          feature_code  TEXT NOT NULL,
+          name          TEXT NOT NULL
+        );
+      SQL
+
+      conn.execute(<<~SQL)
+        CREATE TABLE IF NOT EXISTS pareto_whitelist (
+          code TEXT PRIMARY KEY NOT NULL
         );
       SQL
 
       conn.execute(<<~SQL)
         CREATE TABLE IF NOT EXISTS places (
-          geonameid       INTEGER PRIMARY KEY NOT NULL,
-          name            TEXT NOT NULL,
-          feature_class   TEXT NOT NULL,
-          feature_code    TEXT NOT NULL,
-          noise_tier      INTEGER NOT NULL,
-          priority_weight INTEGER NOT NULL,
-          country_code    TEXT NOT NULL,
-          admin1_code     TEXT,
-          admin2_code     TEXT,
-          population      INTEGER NOT NULL DEFAULT 0,
-          latitude        REAL NOT NULL,
-          longitude       REAL NOT NULL
+          geonameid        INTEGER PRIMARY KEY NOT NULL,
+          name             TEXT NOT NULL,
+          feature_class    TEXT NOT NULL,
+          feature_code     TEXT NOT NULL,
+          domain           INTEGER NOT NULL,
+          country_code     TEXT NOT NULL,
+          admin1_code      TEXT,
+          admin2_code      TEXT,
+          admin3_code      TEXT,
+          population       INTEGER NOT NULL DEFAULT 0,
+          popularity_count INTEGER NOT NULL DEFAULT 0,
+          latitude         REAL NOT NULL,
+          longitude        REAL NOT NULL,
+          elevation        INTEGER
         );
       SQL
     end
@@ -88,8 +94,8 @@ module Mtaani
       conn.execute("CREATE INDEX IF NOT EXISTS idx_admin1_country_geonameid ON admin1_regions (country_code, geonameid);")
       conn.execute("CREATE INDEX IF NOT EXISTS idx_admin2_country_codes ON admin2_divisions (country_code, admin1_code, admin2_code);")
       conn.execute("CREATE INDEX IF NOT EXISTS idx_admin2_country_geonameid ON admin2_divisions (country_code, geonameid);")
-      conn.execute("CREATE INDEX IF NOT EXISTS idx_places_country_admin1 ON places (country_code, admin1_code);")
-      conn.execute("CREATE INDEX IF NOT EXISTS idx_places_tier_feature ON places (noise_tier, feature_class, feature_code);")
+      conn.execute("CREATE INDEX IF NOT EXISTS idx_places_country_codes ON places (country_code, admin1_code, admin2_code);")
+      conn.execute("CREATE INDEX IF NOT EXISTS idx_places_domain_feature ON places (domain, feature_class, feature_code);")
     end
 
     def create_rtree!(conn = ActiveRecord::Base.connection)

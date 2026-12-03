@@ -86,6 +86,17 @@ module Mtaani
         description: 2
       }.freeze
 
+      # Pareto Whitelist Thresholds
+      PARETO_TOP_PERCENT             = 20.0
+      MIN_UNCONDITIONAL_SUBTYPE_WEIGHT = 20
+      POPULARITY_COUNT_CUTOFF        = 1
+      PERCENT_SCALE                    = 100.0
+      TSV_FIELD_SEPARATOR              = "\t"
+      TSV_ENCODING                     = "UTF-8"
+      FEATURE_KEY_SEPARATOR            = "."
+      PARETO_KEY_PAD                   = 10
+      PARETO_COUNT_PAD                 = 10
+
       # --------------------------------------------------------
       # ***  vvvvvvvvv   ***  DEPRECATED ***  vvvvvvvvv   ***
       # --------------------------------------------------------
