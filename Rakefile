@@ -86,5 +86,39 @@ namespace :db do
     end
   end
 
+  desc "Verify SQLite GeoNames database schema, spatial parity, and anchors (e.g., rake db:verify)"
+  task :verify, [:db_path] do |_t, args|
+    require_relative "config/boot"
+    require_relative "app/db_verifier"
+
+    db_path = args[:db_path].to_s.strip
+    verifier = db_path.empty? ? Mtaani::DbVerifier.new : Mtaani::DbVerifier.new(db_path: db_path)
+    report   = verifier.verify!
+
+    puts "MTAANI Database Verification:"
+    puts "  DB Path:          #{report[:db_path]} (#{report[:size_mb]} MB)"
+    puts "  Verified:         #{report[:verified]}"
+    report[:counts].each do |table, count|
+      puts format("  %-18s %d", "#{table}:", count)
+    end
+    puts "  orphan_rtree_ids: #{report[:orphan_rtree_ids]}"
+
+    puts "\n  Country / Domain Breakdown:"
+    report[:domain_breakdown].each do |row|
+      puts format(
+        "    %-4s domain=%d  count=%-8d with_elevation=%-8d with_alt_names=%d",
+        row["country_code"], row["domain"], row["count"], row["with_elevation"], row["with_alt_names"]
+      )
+    end
+
+    anchors = report[:anchor_checks]
+    puts "\n  Anchor Join Coverage (of #{anchors[:total_places]} places):"
+    puts "    countries:      #{anchors[:matched_country]}"
+    puts "    admin1_regions: #{anchors[:matched_admin1]}"
+    puts "    admin2_divisions: #{anchors[:matched_admin2]}"
+    puts "    feature_codes:  #{anchors[:matched_feature_code]}"
+  rescue Mtaani::MajorError => e
+    abort e.message
+  end
 
 end   # namespace
