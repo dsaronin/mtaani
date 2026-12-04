@@ -162,7 +162,50 @@ namespace :db do
 
       puts format(row_fmt, flag, name, dist, elev, pop, code, admin3, admin2, admin1, r[:country_code])
     end
-  rescue Mtaani::Error => e
+  rescue Mtaani::MtaaniError => e
+    abort e.message
+  end
+
+  POPMATRIX_RADIUS_WIDTH = 11
+  POPMATRIX_ROWS_WIDTH   = 6
+  POPMATRIX_POP_WIDTH    = 12
+  POPMATRIX_ANCHOR_WIDTH = 28
+
+  desc "Build cumulative spatial population matrix (1, 5, 10, 20, 50 km) around lat,lon (e.g., rake 'db:popmatrix[37.8086,-122.2564]')"
+  task :popmatrix, [:lat, :lon] do |_t, args|
+    require_relative "config/boot"
+    require_relative "app/geo_probe"
+
+    rows = Mtaani::GeoProbe.new.pop_matrix(
+      lat: args[:lat],
+      lon: args[:lon]
+    )
+
+    row_fmt = "| %#{POPMATRIX_RADIUS_WIDTH}s | %#{POPMATRIX_ROWS_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %-#{POPMATRIX_ANCHOR_WIDTH}s |"
+
+    puts format(row_fmt, "radius (km)", "rows", "total_pop", "P_pop", "A_pop", "max_pop", "max_anchor")
+    puts format(
+      "|-%#{POPMATRIX_RADIUS_WIDTH}s-|-%#{POPMATRIX_ROWS_WIDTH}s-|-%#{POPMATRIX_POP_WIDTH}s-|-%#{POPMATRIX_POP_WIDTH}s-|-%#{POPMATRIX_POP_WIDTH}s-|-%#{POPMATRIX_POP_WIDTH}s-|-%-#{POPMATRIX_ANCHOR_WIDTH}s-|",
+      "-" * POPMATRIX_RADIUS_WIDTH, "-" * POPMATRIX_ROWS_WIDTH, "-" * POPMATRIX_POP_WIDTH,
+      "-" * POPMATRIX_POP_WIDTH, "-" * POPMATRIX_POP_WIDTH, "-" * POPMATRIX_POP_WIDTH,
+      "-" * POPMATRIX_ANCHOR_WIDTH
+    )
+
+    rows.each do |r|
+      radius = format("%.0f", r[:radius_km])
+      anchor = r[:max_anchor].to_s[0, POPMATRIX_ANCHOR_WIDTH]
+      puts format(
+        row_fmt,
+        radius,
+        r[:rows_with_pop].to_s,
+        r[:total_pop].to_s,
+        r[:p_pop].to_s,
+        r[:a_pop].to_s,
+        r[:max_pop].to_s,
+        anchor
+      )
+    end
+  rescue Mtaani::MtaaniError => e
     abort e.message
   end
 

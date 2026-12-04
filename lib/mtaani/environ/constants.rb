@@ -169,7 +169,7 @@ module Mtaani
       DEFAULT_LOCAL_RADIUS_KM   = 15.0
       DEFAULT_FEATURE_RADIUS_KM = 5.0
       DEFAULT_MAX_FEATURES      = 3
-      POP_MATRIX_RADII_KM       = [5.0, 10.0, 20.0, 50.0].freeze
+      POP_MATRIX_RADII_KM       = [1.0,5.0, 10.0, 20.0, 50.0].freeze
       POP_MATRIX_FEATURE_CLASSES = %w[A P].freeze
       DEFAULT_CACHE_CAPACITY    = 10
 
