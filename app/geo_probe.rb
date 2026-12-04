@@ -84,7 +84,7 @@ module Mtaani
 
 # **************************************
     # Builds a cumulative spatial population matrix across +radii_km+
-    # (default: 1, 5, 10, 20, 50 km) around (+lat+, +lon+) for populated
+    # (default: 5, 10, 20, 50 km) around (+lat+, +lon+) for populated
     # settlement (P) and administrative (A) records.
     #
     # @param lat [Numeric, String] target WGS84 latitude

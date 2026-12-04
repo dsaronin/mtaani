@@ -171,7 +171,7 @@ namespace :db do
   POPMATRIX_POP_WIDTH    = 12
   POPMATRIX_ANCHOR_WIDTH = 28
 
-  desc "Build cumulative spatial population matrix (1, 5, 10, 20, 50 km) around lat,lon (e.g., rake 'db:popmatrix[37.8086,-122.2564]')"
+  desc "Build cumulative spatial population matrix (5, 10, 20, 50 km) around lat,lon (e.g., rake 'db:popmatrix[37.8086,-122.2564]')"
   task :popmatrix, [:lat, :lon] do |_t, args|
     require_relative "config/boot"
     require_relative "app/geo_probe"

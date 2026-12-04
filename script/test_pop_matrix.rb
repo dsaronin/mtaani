@@ -67,17 +67,11 @@ Dir.mktmpdir("mtaani_pop_matrix_test_") do |tmpdir|
   probe  = Mtaani::GeoProbe.new(db_path: db_path)
   matrix = probe.pop_matrix(lat: target_lat, lon: target_lon)
 
-  assert(matrix.size == 5, "Expected 5 cumulative radius rows, got #{matrix.size}")
-  assert(matrix.map { |r| r[:radius_km] } == [1.0, 5.0, 10.0, 20.0, 50.0], "Unexpected radius_km order: #{matrix.inspect}")
-
-  # 1 km band: no populated fixtures within 1.0 km (closest is ~1.11 km)
-  r1 = matrix[0]
-  assert(r1[:rows_with_pop] == 0, "1km rows_with_pop expected 0, got #{r1[:rows_with_pop]}")
-  assert(r1[:total_pop] == 0, "1km total_pop expected 0, got #{r1[:total_pop]}")
-  assert(r1[:max_anchor] == "-", "1km max_anchor expected '-', got #{r1[:max_anchor]}")
+  assert(matrix.size == 4, "Expected 4 cumulative radius rows, got #{matrix.size}")
+  assert(matrix.map { |r| r[:radius_km] } == [5.0, 10.0, 20.0, 50.0], "Unexpected radius_km order: #{matrix.inspect}")
 
   # 5 km band: Core City (400k P) + Core Ward (50k A)
-  r5 = matrix[1]
+  r5 = matrix[0]
   assert(r5[:rows_with_pop] == 2, "5km rows_with_pop expected 2, got #{r5[:rows_with_pop]}")
   assert(r5[:total_pop] == 450_000, "5km total_pop expected 450000, got #{r5[:total_pop]}")
   assert(r5[:p_pop] == 400_000, "5km p_pop expected 400000, got #{r5[:p_pop]}")
@@ -86,7 +80,7 @@ Dir.mktmpdir("mtaani_pop_matrix_test_") do |tmpdir|
   assert(r5[:max_anchor].start_with?("Core City ("), "5km max_anchor unexpected: #{r5[:max_anchor]}")
 
   # 10 km band: + Inner Suburb (120k P)
-  r10 = matrix[2]
+  r10 = matrix[1]
   assert(r10[:rows_with_pop] == 3, "10km rows_with_pop expected 3, got #{r10[:rows_with_pop]}")
   assert(r10[:total_pop] == 570_000, "10km total_pop expected 570000, got #{r10[:total_pop]}")
   assert(r10[:p_pop] == 520_000, "10km p_pop expected 520000, got #{r10[:p_pop]}")
@@ -94,7 +88,7 @@ Dir.mktmpdir("mtaani_pop_matrix_test_") do |tmpdir|
   assert(r10[:max_pop] == 400_000, "10km max_pop expected 400000, got #{r10[:max_pop]}")
 
   # 20 km band: + Metro Neighbor (800k P, becomes new max_anchor)
-  r20 = matrix[3]
+  r20 = matrix[2]
   assert(r20[:rows_with_pop] == 4, "20km rows_with_pop expected 4, got #{r20[:rows_with_pop]}")
   assert(r20[:total_pop] == 1_370_000, "20km total_pop expected 1370000, got #{r20[:total_pop]}")
   assert(r20[:p_pop] == 1_320_000, "20km p_pop expected 1320000, got #{r20[:p_pop]}")
@@ -103,13 +97,13 @@ Dir.mktmpdir("mtaani_pop_matrix_test_") do |tmpdir|
   assert(r20[:max_anchor].start_with?("Metro Neighbor ("), "20km max_anchor unexpected: #{r20[:max_anchor]}")
 
   # 50 km band: + Outer District (30k A), Distant Metropolis excluded
-  r50 = matrix[4]
+  r50 = matrix[3]
   assert(r50[:rows_with_pop] == 5, "50km rows_with_pop expected 5, got #{r50[:rows_with_pop]}")
   assert(r50[:total_pop] == 1_400_000, "50km total_pop expected 1400000, got #{r50[:total_pop]}")
   assert(r50[:p_pop] == 1_320_000, "50km p_pop expected 1320000, got #{r50[:p_pop]}")
   assert(r50[:a_pop] == 80_000, "50km a_pop expected 80000, got #{r50[:a_pop]}")
   assert(r50[:max_pop] == 800_000, "50km max_pop expected 800000, got #{r50[:max_pop]}")
-  puts "PASS [GeoProbe#pop_matrix]: cumulative population matrix verified across 1, 5, 10, 20, and 50 km"
+  puts "PASS [GeoProbe#pop_matrix]: cumulative population matrix verified across 5, 10, 20, and 50 km"
 
   # Wilderness query (no populated rows within 50 km)
   wild = probe.pop_matrix(lat: -45.0, lon: 170.0)
