@@ -86,10 +86,11 @@ module Mtaani
         description: 2
       }.freeze
 
-      # Pareto Whitelist Thresholds
-      PARETO_TOP_PERCENT             = 20.0
-      MIN_UNCONDITIONAL_SUBTYPE_WEIGHT = 20
-      POPULARITY_COUNT_CUTOFF        = 1
+      # Pareto Whitelist Thresholds & Sentinel Values
+      PARETO_TOP_PERCENT                = 20.0
+      MIN_UNCONDITIONAL_SUBTYPE_WEIGHT  = 20
+      POPULARITY_COUNT_CUTOFF           = 1
+      ELEVATION_SENTINEL                = -9999
       PERCENT_SCALE                    = 100.0
       TSV_FIELD_SEPARATOR              = "\t"
       TSV_ENCODING                     = "UTF-8"
@@ -168,6 +169,8 @@ module Mtaani
       DEFAULT_LOCAL_RADIUS_KM   = 15.0
       DEFAULT_FEATURE_RADIUS_KM = 5.0
       DEFAULT_MAX_FEATURES      = 3
+      POP_MATRIX_RADII_KM       = [5.0, 10.0, 20.0, 50.0].freeze
+      POP_MATRIX_FEATURE_CLASSES = %w[A P].freeze
       DEFAULT_CACHE_CAPACITY    = 10
 
     end  # module

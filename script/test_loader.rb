@@ -43,17 +43,29 @@ Dir.mktmpdir("mtaani_loader_test_") do |tmpdir|
   File.write(feature_file, <<~TSV)
     P.PPLC\tcapital of a political entity\tcapital of a political entity
     L.PRK\tpark\tpark, area
-    S.FRM\tfarm\tfarm
+    S.BLDG\tbuilding\tbuilding
     null\tnot available\t
   TSV
 
+  # 19-column GeoNames TSV rows:
+  # 0:id 1:name 2:ascii 3:alt 4:lat 5:lon 6:class 7:code 8:cc 9:cc2 10:a1 11:a2 12:a3 13:a4 14:pop 15:elev 16:dem 17:tz 18:mod
   tz_file = File.join(staging_dir, "TZ.txt")
   File.write(tz_file, <<~TSV)
-    160263\tDar es Salaam\tDar es Salaam\t\t-6.82349\t39.26951\tP\tPPLC\tTZ\t\t23\t001\t\t\t2698652\t\t24\tAfrica/Dar_es_Salaam\t2023-01-01
-    1577882\tMikocheni\tMikocheni\t\t-6.76667\t39.25\tP\tPPLX\tTZ\t\t23\t001\t\t\t15000\t\t18\tAfrica/Dar_es_Salaam\t2023-01-01
-    999001\tSerengeti National Park\tSerengeti National Park\t\t-2.33333\t34.83333\tL\tPRK\tTZ\t\t23\t\t\t\t0\t\t1500\tAfrica/Dar_es_Salaam\t2023-01-01
-    999002\tSmall Farmstead\tSmall Farmstead\t\t-6.80\t39.25\tS\tFRM\tTZ\t\t23\t\t\t\t0\t\t20\tAfrica/Dar_es_Salaam\t2023-01-01
-    999003\tForeign Border Town\tForeign Border Town\t\t-1.28\t36.82\tP\tPPL\tKE\t\t05\t\t\t\t50000\t\t1600\tAfrica/Nairobi\t2023-01-01
+    160263\tDar es Salaam\tDar es Salaam\tDar,Mizizima\t-6.82349\t39.26951\tP\tPPLC\tTZ\t\t23\t001\t\t\t2698652\t\t24\tAfrica/Dar_es_Salaam\t2023-01-01
+    1577882\tMikocheni\tMikocheni\t\t-6.76667\t39.25\tA\tADM3\tTZ\t\t23\t001\t1577882\t\t15000\t12\t-9999\tAfrica/Dar_es_Salaam\t2023-01-01
+    999001\tIce House Reservoir\tIce House Reservoir\t\t38.8231\t-120.3612\tH\tRSV\tUS\t\tCA\t017\t\t\t0\t\t1661\tAmerica/Los_Angeles\t2023-01-01
+    999002\tDeath Valley Basin\tDeath Valley Basin\t\t36.2419\t-116.8258\tL\tPRK\tUS\t\tCA\t027\t\t\t0\t\t-3\tAmerica/Los_Angeles\t2023-01-01
+    999003\tSalton Sink Point\tSalton Sink Point\t\t33.3286\t-115.8434\tL\tPRK\tUS\t\tCA\t025\t\t\t0\t-9999\t-9999\tAmerica/Los_Angeles\t2023-01-01
+    999010\tOakland City Hall\tOakland City Hall\t\t37.8053\t-122.2725\tS\tBLDG\tUS\t\tCA\t001\t\t\t0\t\t13\tAmerica/Los_Angeles\t2023-01-01
+    999011\tUkumbi wa Jiji\tUkumbi wa Jiji\t\t-6.8165\t39.2894\tS\tBLDG\tTZ\t\t23\t001\t\t\t0\t\t10\tAfrica/Dar_es_Salaam\t2023-01-01
+    999012\t新宿区役所\tShinjuku Kuyakusho\t\t35.6938\t139.7034\tS\tBLDG\tJP\t\t40\t\t\t\t0\t\t38\tAsia/Tokyo\t2023-01-01
+    999013\tBeyoglu Belediyesi\tBeyoglu Belediyesi\t\t41.0322\t28.9775\tS\tBLDG\tTR\t\t34\t\t\t\t0\t\t65\tEurope/Istanbul\t2023-01-01
+    999020\tEmpire State Building\tEmpire State Building\tESB,Empire State\t40.7484\t-73.9857\tS\tBLDG\tUS\t\tNY\t061\t\t\t0\t\t15\tAmerica/New_York\t2023-01-01
+    999021\tNeighborhood Fire Station 4\tNeighborhood Fire Station 4\t\t37.8100\t-122.2600\tS\tBLDG\tUS\t\tCA\t001\t\t\t0\t\t20\tAmerica/Los_Angeles\t2023-01-01
+    999030\tAlameda County\tAlameda County\tAlameda\t37.6017\t-121.7195\tA\tADM2\tUS\t\tCA\t001\t\t\t1671329\t\t150\tAmerica/Los_Angeles\t2023-01-01
+    999031\tCalifornia\tCalifornia\tCA\t37.2502\t-119.7513\tA\tADM1\tUS\t\tCA\t\t\t\t39512223\t\t500\tAmerica/Los_Angeles\t2023-01-01
+    999032\tIce House Dam\tIce House Dam\tIce House\t38.8240\t-120.3620\tS\tDAM\tUS\t\tCA\t017\t\t\t0\t\t1665\tAmerica/Los_Angeles\t2023-01-01
+    999033\tLocal Elementary School\tLocal Elementary School\tLES\t37.8000\t-122.2500\tS\tSCH\tUS\t\tCA\t001\t\t\t0\t\t18\tAmerica/Los_Angeles\t2023-01-01
   TSV
 
   raw_files = {
@@ -77,23 +89,41 @@ Dir.mktmpdir("mtaani_loader_test_") do |tmpdir|
   assert(counts[:admin1_regions] == 2, "Expected 2 admin1_regions, got #{counts[:admin1_regions]}")
   assert(counts[:admin2_divisions] == 2, "Expected 2 admin2_divisions, got #{counts[:admin2_divisions]}")
   assert(counts[:feature_codes] == 3, "Expected 3 valid feature_codes (skipping 'null'), got #{counts[:feature_codes]}")
-  assert(counts[:places] == 4, "Expected 4 TZ places (filtering out KE row), got #{counts[:places]}")
-  puts "PASS [Importer::Loader]: loaded reference tables and filtered dataset places (#{counts.inspect})"
+  assert(counts[:admitted_whitelist] == 5, "Expected 5 whitelist admissions, got #{counts[:admitted_whitelist]}")
+  assert(counts[:admitted_special] == 4, "Expected 4 special-case S.BLDG admissions, got #{counts[:admitted_special]}")
+  assert(counts[:admitted_popularity] == 1, "Expected 1 popularity S.BLDG admission, got #{counts[:admitted_popularity]}")
+  assert(counts[:rejected_blacklist] == 4, "Expected 4 blacklist rejections, got #{counts[:rejected_blacklist]}")
+  assert(counts[:rejected_unpopular] == 1, "Expected 1 unpopular S.BLDG rejection, got #{counts[:rejected_unpopular]}")
+  assert(counts[:places] == 10, "Expected 10 total admitted places, got #{counts[:places]}")
+  puts "PASS [Importer::Loader]: admission & rejection telemetry verified (#{counts.inspect})"
 
-  # 3. Verify noise_tier and priority_weight classification on persisted rows
+  # 3. Verify domain tier, popularity_count, and elevation sentinel normalization
   dar = Mtaani::Place.find(160263)
-  assert(dar.noise_tier == Mtaani::Environ::NOISE_TIER_BY_KEY[:major], "Expected major tier for PPLC Dar es Salaam")
-  assert(dar.priority_weight == 60, "Expected populated weight 60 for Dar es Salaam, got #{dar.priority_weight}")
+  assert(dar.domain == Mtaani::Environ::Weightings::DOMAIN_TIER_BY_KEY[:settlement], "Expected settlement domain for P.PPLC")
+  assert(dar.popularity_count == 2, "Expected popularity_count=2 for Dar es Salaam, got #{dar.popularity_count}")
+  assert(dar.elevation == 24, "Expected elevation=24, got #{dar.elevation.inspect}")
 
-  park = Mtaani::Place.find(999001)
-  assert(park.noise_tier == Mtaani::Environ::NOISE_TIER_BY_KEY[:major], "Expected major tier for L.PRK")
-  assert(park.priority_weight == 100, "Expected weight 100 for L.PRK, got #{park.priority_weight}")
+  mikocheni = Mtaani::Place.find(1577882)
+  assert(mikocheni.domain == Mtaani::Environ::Weightings::DOMAIN_TIER_BY_KEY[:district], "Expected district domain for A.ADM3")
+  assert(mikocheni.elevation == 12, "Expected dem=-9999 fallback to elevation=12, got #{mikocheni.elevation.inspect}")
 
-  farm = Mtaani::Place.find(999002)
-  assert(farm.noise_tier == Mtaani::Environ::NOISE_TIER_BY_KEY[:none], "Expected none tier (0) for S.FRM noise")
-  puts "PASS [Importer::Loader]: verified noise_tier and priority_weight classification"
+  death_valley = Mtaani::Place.find(999002)
+  assert(death_valley.elevation == -3, "Expected valid negative elevation=-3 preserved, got #{death_valley.elevation.inspect}")
 
-  # 4. Verify ActiveRecord lookup models resolve staged reference rows
+  salton_sink = Mtaani::Place.find(999003)
+  assert(salton_sink.elevation.nil?, "Expected -9999 sentinel normalized to nil, got #{salton_sink.elevation.inspect}")
+  puts "PASS [Importer::Loader]: domain tiers, popularity_count, and elevation sentinel normalization verified"
+
+  # 4. Verify special-case S.BLDG, popularity landmark S.BLDG, and blacklist exclusions
+  [999001, 999010, 999011, 999012, 999013, 999020].each do |id|
+    assert(Mtaani::Place.exists?(id), "Expected geonameid=#{id} to be admitted")
+  end
+  [999021, 999030, 999031, 999032, 999033].each do |id|
+    assert(!Mtaani::Place.exists?(id), "Expected geonameid=#{id} to be rejected")
+  end
+  puts "PASS [Importer::Loader]: whitelist, special-case S.BLDG, popularity fallback, and blacklist gates verified"
+
+  # 5. Verify ActiveRecord lookup models resolve staged reference rows
   place_data = dar.to_place_data
   assert(Mtaani::Country.locate(place_data).first&.name == "Tanzania", "Country lookup failed")
   assert(Mtaani::Admin1Region.locate(place_data).first&.name == "Dar es Salaam", "Admin1Region lookup failed")

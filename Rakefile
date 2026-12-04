@@ -121,4 +121,49 @@ namespace :db do
     abort e.message
   end
 
+  PROBE_ADMIN_WIDTH = 10
+  PROBE_NAME_WIDTH  = PROBE_ADMIN_WIDTH * 2
+  PROBE_CODE_WIDTH  = 7
+  PROBE_DIST_WIDTH  = 6
+  PROBE_ELEV_WIDTH  = 6
+  PROBE_POP_WIDTH   = 10
+
+  desc "Probe places within radius_km (default 5) of lat,lon (e.g., rake 'db:probe[37.8086,-122.2564,5]')"
+  task :probe, [:lat, :lon, :radius_km] do |_t, args|
+    require_relative "config/boot"
+    require_relative "app/geo_probe"
+
+    rows = Mtaani::GeoProbe.new.probe(
+      lat:       args[:lat],
+      lon:       args[:lon],
+      radius_km: args[:radius_km]
+    )
+
+    row_fmt = "| %-1s | %-#{PROBE_NAME_WIDTH}s | %#{PROBE_DIST_WIDTH}s | %#{PROBE_ELEV_WIDTH}s | %#{PROBE_POP_WIDTH}s | %-#{PROBE_CODE_WIDTH}s | %-#{PROBE_ADMIN_WIDTH}s | %-#{PROBE_ADMIN_WIDTH}s | %-#{PROBE_ADMIN_WIDTH}s | %-2s |"
+
+    puts format(row_fmt, "", "name", "(km)", "(m)", "pop", "code", "admin3", "admin2", "admin1", "CC")
+    puts format(
+      "|-%-1s-|-%-#{PROBE_NAME_WIDTH}s-|-%#{PROBE_DIST_WIDTH}s-|-%#{PROBE_ELEV_WIDTH}s-|-%#{PROBE_POP_WIDTH}s-|-%-#{PROBE_CODE_WIDTH}s-|-%-#{PROBE_ADMIN_WIDTH}s-|-%-#{PROBE_ADMIN_WIDTH}s-|-%-#{PROBE_ADMIN_WIDTH}s-|-%-2s-|",
+      "-" * 1, "-" * PROBE_NAME_WIDTH, "-" * PROBE_DIST_WIDTH, "-" * PROBE_ELEV_WIDTH,
+      "-" * PROBE_POP_WIDTH, "-" * PROBE_CODE_WIDTH, "-" * PROBE_ADMIN_WIDTH,
+      "-" * PROBE_ADMIN_WIDTH, "-" * PROBE_ADMIN_WIDTH, "-" * 2
+    )
+
+    rows.each do |r|
+      flag   = r[:is_admin_subdivision] ? "*" : ""
+      name   = r[:name].to_s[0, PROBE_NAME_WIDTH]
+      dist   = format("%.2f", r[:dist_km])
+      elev   = r[:elev_m].nil? ? "-" : r[:elev_m].to_s
+      pop    = r[:pop].to_i.to_s
+      code   = r[:code].to_s[0, PROBE_CODE_WIDTH]
+      admin3 = (r[:admin3] || "-").to_s[0, PROBE_ADMIN_WIDTH]
+      admin2 = (r[:admin2] || "-").to_s[0, PROBE_ADMIN_WIDTH]
+      admin1 = (r[:admin1] || "-").to_s[0, PROBE_ADMIN_WIDTH]
+
+      puts format(row_fmt, flag, name, dist, elev, pop, code, admin3, admin2, admin1, r[:country_code])
+    end
+  rescue Mtaani::Error => e
+    abort e.message
+  end
+
 end   # namespace

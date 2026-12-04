@@ -53,6 +53,10 @@ module Mtaani
         population popularity_count latitude longitude elevation
       ].freeze
 
+      SPECIAL_CASE_HANDLERS = {
+        "S.BLDG" => :civic_building?
+      }.freeze
+
       attr_reader :datasets, :raw_files, :conn, :admission_stats
 
 # **************************************
@@ -117,6 +121,7 @@ module Mtaani
       def fresh_admission_stats
         {
           admitted_whitelist:  0,
+          admitted_special:    0,
           admitted_popularity: 0,
           rejected_blacklist:  0,
           rejected_unpopular:  0
@@ -262,18 +267,24 @@ module Mtaani
         domain = Environ::Weightings.domain_tier_for(f_class)
         n_key  = composite_feature_key(f_class, f_code)
         popularity_count = count_alternate_names(cols[PLACE_COLS[:alternate_names]])
-        return nil unless admit_place?(n_key, domain, popularity_count)
+        return nil unless admit_place?(n_key, domain, popularity_count, cols)
 
         assemble_place_tuple(cols, geonameid, name, f_class, f_code, domain, country_code, popularity_count, coords)
       end
 
 # **************************************
-      # Applies the 3-stage static whitelist, blacklist, and popularity gate.
+      # Applies blacklist, special-case handlers, whitelist, and popularity gates.
 # **************************************
-      def admit_place?(n_key, domain, popularity_count)
+      def admit_place?(n_key, domain, popularity_count, cols)
         if domain == Environ::Weightings::DOMAIN_TIER_BY_KEY[:irrelevant] || Environ::Weightings::BLACKLIST[n_key]
           @admission_stats[:rejected_blacklist] += 1
           return false
+        end
+
+        handler = SPECIAL_CASE_HANDLERS[n_key]
+        if handler && send(handler, cols)
+          @admission_stats[:admitted_special] += 1
+          return true
         end
 
         if Environ::Weightings::WHITELIST[n_key]
@@ -288,6 +299,17 @@ module Mtaani
 
         @admission_stats[:rejected_unpopular] += 1
         false
+      end
+
+# **************************************
+      # Matches municipal seat buildings across name and ascii_name.
+# **************************************
+      def civic_building?(cols)
+        name       = cols[PLACE_COLS[:name]].to_s
+        ascii_name = cols[PLACE_COLS[:ascii_name]].to_s
+        pattern    = Environ::Weightings::CIVIC_BUILDING_PATTERN
+
+        pattern.match?(name) || pattern.match?(ascii_name)
       end
 
 # **************************************
@@ -363,10 +385,18 @@ module Mtaani
       end
 
 # **************************************
-      # Resolves integer elevation preferring +dem+ with +elevation+ fallback.
+      # Resolves integer elevation preferring +dem+ with +elevation+ fallback,
+      # normalizing sentinel values (<= ELEVATION_SENTINEL) to nil.
 # **************************************
       def parse_elevation(cols)
-        parse_optional_int(cols[PLACE_COLS[:dem]]) || parse_optional_int(cols[PLACE_COLS[:elevation]])
+        normalize_elevation(parse_optional_int(cols[PLACE_COLS[:dem]])) ||
+          normalize_elevation(parse_optional_int(cols[PLACE_COLS[:elevation]]))
+      end
+
+      def normalize_elevation(value)
+        return nil if value.nil? || value <= Environ::ELEVATION_SENTINEL
+
+        value
       end
 
 # **************************************

@@ -172,6 +172,11 @@ module Mtaani
 
       # Explicitly Excluded Sub-Types (rejected even when popularity_count >= POPULARITY_COUNT_CUTOFF)
       BLACKLIST = {
+        # District — Top-Level Centroids & Generic Divisions (resolved via reference tables)
+        "A.ADM1"  => true,
+        "A.ADM2"  => true,
+        "A.ADMD"  => true,
+
         # Settlement — Abandoned
         "P.PPLQ"  => true,
 
@@ -184,6 +189,7 @@ module Mtaani
         "H.STMB"  => true,
         "H.RPDS"  => true,
         "H.GLCR"  => true,
+        "H.CRKT"  => true,
         "L.OILF"  => true,
         "L.AREA"  => true,
         "L.INDS"  => true,
@@ -206,6 +212,13 @@ module Mtaani
         "S.FRMQ"  => true,
         "S.LNDF"  => true,
         "S.BCN"   => true,
+        "S.DAM"   => true,
+        "S.SCH"   => true,
+        "S.CH"    => true,
+        "S.WHRF"  => true,
+        "S.TOWR"  => true,
+        "S.ATHF"  => true,
+        "S.LTHSE" => true,
         "T.VAL"   => true,
         "T.RDGE"  => true,
         "T.PLN"   => true,
@@ -239,7 +252,6 @@ module Mtaani
         H.HBR
         L.PRK
         L.RESF
-        S.DAM
         S.CMP
         S.AIRP
         S.BDG
@@ -248,8 +260,6 @@ module Mtaani
         S.MAR
         S.STDM
         S.ARCH
-        S.LTHSE
-        S.WHRF
         S.SQR
         S.HSTS
         S.RSTN
@@ -274,6 +284,35 @@ module Mtaani
        .sort
        .each_with_object({}) { |code, acc| acc[code] = true }
        .freeze
+
+      # Municipal Seat Terms for Special-Case S.BLDG Admission (US/TZ English, Kiswahili, Japanese, Turkish)
+      CIVIC_BUILDING_TERMS = [
+        "City Hall",
+        "Town Hall",
+        "Village Hall",
+        "Municipal Building",
+        "Ukumbi wa Jiji",
+        "Ofisi ya Manispaa",
+        "Manispaa",
+        "Shiyakusho",
+        "Kuyakusho",
+        "Choyakuba",
+        "Chōyakuba",
+        "Murayakuba",
+        "市役所",
+        "区役所",
+        "町役場",
+        "村役場",
+        "Belediyesi",
+        "Belediye Binası",
+        "Belediye Binasi"
+      ].freeze
+
+      CIVIC_BUILDING_PATTERN = Regexp.new(
+        Regexp.union(CIVIC_BUILDING_TERMS).source,
+        Regexp::IGNORECASE
+      ).freeze
+
 
       # Lookup Helpers
       def self.domain_tier_for(feature_class)

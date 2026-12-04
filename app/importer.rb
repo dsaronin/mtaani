@@ -110,7 +110,8 @@ module Mtaani
         "countries=#{counts[:countries]}, admin1=#{counts[:admin1_regions]}, " \
         "admin2=#{counts[:admin2_divisions]}, feature_codes=#{counts[:feature_codes]}, " \
         "places=#{counts[:places]} (whitelist=#{counts[:admitted_whitelist]}, " \
-        "popularity=#{counts[:admitted_popularity]}, rejected_blacklist=#{counts[:rejected_blacklist]}, " \
+        "special=#{counts[:admitted_special]}, popularity=#{counts[:admitted_popularity]}, " \
+        "rejected_blacklist=#{counts[:rejected_blacklist]}, " \
         "rejected_unpopular=#{counts[:rejected_unpopular]})"
       )
 
