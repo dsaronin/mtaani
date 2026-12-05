@@ -28,18 +28,17 @@ module Mtaani
 # **************************************
     include Environ::Coercion
 
-    DEFAULT_RADIUS_KM             = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
-    MAX_ENVELOPE_KM               = Environ::Constants::MAX_ENVELOPE_KM
-    RADIUS_RANGE                  = Environ::Constants::RADIUS_KM_RANGE
-    POP_MATRIX_RADII_KM           = Environ::Constants::POP_MATRIX_RADII_KM
-    POP_MATRIX_FEATURE_CLASSES    = Environ::Constants::POP_MATRIX_FEATURE_CLASSES
-    ADMIN_CLASS                   = "A"
-    SETTLEMENT_CLASS              = "P"
-    ADMIN_SUBDIVISION_CODES       = %w[ADM3 ADM4].freeze
-    POP_SPATIAL_ADMIN_CODE        = "ADM3"
-    POP_SPATIAL_SETTLEMENT_PREFIX = "PPL%"
-    HYDRO_CLASS                   = "H"
-    STREAM_CODE_PREFIX            = "STM%"
+    DEFAULT_RADIUS_KM       = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
+    MAX_ENVELOPE_KM         = Environ::Constants::MAX_ENVELOPE_KM
+    RADIUS_RANGE            = Environ::Constants::RADIUS_KM_RANGE
+    POP_MATRIX_RADII_KM     = Environ::Constants::POP_MATRIX_RADII_KM
+    ADMIN_CLASS             = "A"
+    SETTLEMENT_CLASS        = "P"
+    ADMIN_SUBDIVISION_CODES = %w[ADM3 ADM4].freeze
+    POP_ADMIN_CODE          = "ADM3"
+    POP_SETTLEMENT_PREFIX   = "PPL%"
+    HYDRO_CLASS             = "H"
+    STREAM_CODE_PREFIX      = "STM%"
 
     attr_reader :db_path
 
@@ -93,7 +92,7 @@ module Mtaani
       radii  = normalize_radii(radii_km)
 
       with_connection(:pop_matrix) do |conn|
-        rows = fetch_pop_candidates(conn, target.bounding_box(radii.last))
+        rows = fetch_pop_rows(conn, target.bounding_box(radii.last))
         aggregate_pop_matrix(rows, target, radii)
       end
     end
@@ -113,7 +112,7 @@ module Mtaani
       radius = coerce_radius(radius_km)
 
       with_connection(:pop_spatial) do |conn|
-        rows = fetch_pop_spatial_candidates(conn, target.bounding_box(radius))
+        rows = fetch_pop_rows(conn, target.bounding_box(radius))
         build_geo_pops(rows, target, radius)
       end
     end
@@ -242,28 +241,39 @@ module Mtaani
     end
 
 # **************************************
-    # Queries +places_rtree+ and +places+ within the outer bounding box for
-    # populated records matching +POP_MATRIX_FEATURE_CLASSES+.
+    # Queries +places_rtree+ and +places+ within +bbox+ for populated +P.PPL*+
+    # and +A.ADM3+ records.
 # **************************************
-    def fetch_pop_candidates(conn, bbox)
-      placeholders = POP_MATRIX_FEATURE_CLASSES.map { "?" }.join(", ")
-      sql = ActiveRecord::Base.sanitize_sql_array([<<~SQL, bbox[:max_lat], bbox[:min_lat], bbox[:max_lon], bbox[:min_lon], *POP_MATRIX_FEATURE_CLASSES])
-        SELECT p.geonameid,
-               p.name,
-               p.feature_class,
-               p.population,
-               p.latitude,
-               p.longitude
-        FROM places_rtree r
-        INNER JOIN places p
-          ON p.geonameid = r.id
-        WHERE r.min_lat <= ?
-          AND r.max_lat >= ?
-          AND r.min_lon <= ?
-          AND r.max_lon >= ?
-          AND p.population > 0
-          AND p.feature_class IN (#{placeholders});
-      SQL
+    def fetch_pop_rows(conn, bbox)
+      sql = ActiveRecord::Base.sanitize_sql_array([
+        <<~SQL,
+          SELECT p.name,
+                 p.feature_class,
+                 p.population,
+                 p.latitude,
+                 p.longitude
+          FROM places_rtree r
+          INNER JOIN places p
+            ON p.geonameid = r.id
+          WHERE r.min_lat <= ?
+            AND r.max_lat >= ?
+            AND r.min_lon <= ?
+            AND r.max_lon >= ?
+            AND p.population > 0
+            AND (
+              (p.feature_class = ? AND p.feature_code LIKE ?)
+              OR (p.feature_class = ? AND p.feature_code = ?)
+            );
+        SQL
+        bbox[:max_lat],
+        bbox[:min_lat],
+        bbox[:max_lon],
+        bbox[:min_lon],
+        SETTLEMENT_CLASS,
+        POP_SETTLEMENT_PREFIX,
+        ADMIN_CLASS,
+        POP_ADMIN_CODE
+      ])
 
       conn.select_all(sql).to_a
     end
@@ -309,42 +319,6 @@ module Mtaani
       end
 
       buckets
-    end
-
-# **************************************
-    # Queries +places_rtree+ and +places+ within +bbox+ for populated +P.PPL*+
-    # and +A.ADM3+ records.
-# **************************************
-    def fetch_pop_spatial_candidates(conn, bbox)
-      sql = ActiveRecord::Base.sanitize_sql_array([
-        <<~SQL,
-          SELECT p.population,
-                 p.latitude,
-                 p.longitude
-          FROM places_rtree r
-          INNER JOIN places p
-            ON p.geonameid = r.id
-          WHERE r.min_lat <= ?
-            AND r.max_lat >= ?
-            AND r.min_lon <= ?
-            AND r.max_lon >= ?
-            AND p.population > 0
-            AND (
-              (p.feature_class = ? AND p.feature_code LIKE ?)
-              OR (p.feature_class = ? AND p.feature_code = ?)
-            );
-        SQL
-        bbox[:max_lat],
-        bbox[:min_lat],
-        bbox[:max_lon],
-        bbox[:min_lon],
-        SETTLEMENT_CLASS,
-        POP_SPATIAL_SETTLEMENT_PREFIX,
-        ADMIN_CLASS,
-        POP_SPATIAL_ADMIN_CODE
-      ])
-
-      conn.select_all(sql).to_a
     end
 
 # **************************************
