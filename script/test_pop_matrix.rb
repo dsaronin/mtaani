@@ -37,6 +37,7 @@ Dir.mktmpdir("mtaani_pop_matrix_test_") do |tmpdir|
   # Target anchor: 37.8086, -122.2564 (1 deg lat ~ 111.32 km => 0.01 deg ~ 1.113 km)
   target_lat = 37.8086
   target_lon = -122.2564
+  target     = Mtaani::GeoTag.new_from_raw(target_lat, target_lon)
 
   # ~1.11 km north (inside 5 km): P.PPLA2 pop 400,000
   insert_place(conn, id: 1, name: "Core City", f_class: "P", f_code: "PPLA2", domain: 4, pop: 400_000, lat: 37.8186, lon: target_lon)
@@ -56,19 +57,19 @@ Dir.mktmpdir("mtaani_pop_matrix_test_") do |tmpdir|
   # ~15.58 km north (inside 20 km, outside 10 km): P.PPL pop 800,000 (new max_anchor)
   insert_place(conn, id: 6, name: "Metro Neighbor", f_class: "P", f_code: "PPL", domain: 4, pop: 800_000, lat: 37.9486, lon: target_lon)
 
-  # ~35.62 km north (inside 50 km, outside 20 km): A.ADM3 pop 30,000
-  insert_place(conn, id: 7, name: "Outer District", f_class: "A", f_code: "ADM3", domain: 5, pop: 30_000, lat: 38.1286, lon: target_lon)
+  # ~55.66 km north (inside 60 km, outside 20 km): A.ADM3 pop 30,000
+  insert_place(conn, id: 7, name: "Outer District", f_class: "A", f_code: "ADM3", domain: 5, pop: 30_000, lat: 38.3086, lon: target_lon)
 
-  # ~55.66 km north (outside 50 km): P.PPL pop 2,000,000 (must be excluded)
-  insert_place(conn, id: 8, name: "Distant Metropolis", f_class: "P", f_code: "PPL", domain: 4, pop: 2_000_000, lat: 38.3086, lon: target_lon)
+  # ~66.79 km north (outside 60 km): P.PPL pop 2,000,000 (must be excluded)
+  insert_place(conn, id: 8, name: "Distant Metropolis", f_class: "P", f_code: "PPL", domain: 4, pop: 2_000_000, lat: 38.4086, lon: target_lon)
 
   Mtaani::Database.disconnect!
 
   probe  = Mtaani::GeoProbe.new(db_path: db_path)
-  matrix = probe.pop_matrix(lat: target_lat, lon: target_lon)
+  matrix = probe.pop_matrix(target)
 
   assert(matrix.size == 4, "Expected 4 cumulative radius rows, got #{matrix.size}")
-  assert(matrix.map { |r| r[:radius_km] } == [5.0, 10.0, 20.0, 50.0], "Unexpected radius_km order: #{matrix.inspect}")
+  assert(matrix.map { |r| r[:radius_km] } == [5.0, 10.0, 20.0, 60.0], "Unexpected radius_km order: #{matrix.inspect}")
 
   # 5 km band: Core City (400k P) + Core Ward (50k A)
   r5 = matrix[0]
@@ -96,26 +97,49 @@ Dir.mktmpdir("mtaani_pop_matrix_test_") do |tmpdir|
   assert(r20[:max_pop] == 800_000, "20km max_pop expected 800000, got #{r20[:max_pop]}")
   assert(r20[:max_anchor].start_with?("Metro Neighbor ("), "20km max_anchor unexpected: #{r20[:max_anchor]}")
 
-  # 50 km band: + Outer District (30k A), Distant Metropolis excluded
-  r50 = matrix[3]
-  assert(r50[:rows_with_pop] == 5, "50km rows_with_pop expected 5, got #{r50[:rows_with_pop]}")
-  assert(r50[:total_pop] == 1_400_000, "50km total_pop expected 1400000, got #{r50[:total_pop]}")
-  assert(r50[:p_pop] == 1_320_000, "50km p_pop expected 1320000, got #{r50[:p_pop]}")
-  assert(r50[:a_pop] == 80_000, "50km a_pop expected 80000, got #{r50[:a_pop]}")
-  assert(r50[:max_pop] == 800_000, "50km max_pop expected 800000, got #{r50[:max_pop]}")
-  puts "PASS [GeoProbe#pop_matrix]: cumulative population matrix verified across 5, 10, 20, and 50 km"
+  # 60 km band: + Outer District (30k A), Distant Metropolis excluded
+  r60 = matrix[3]
+  assert(r60[:rows_with_pop] == 5, "60km rows_with_pop expected 5, got #{r60[:rows_with_pop]}")
+  assert(r60[:total_pop] == 1_400_000, "60km total_pop expected 1400000, got #{r60[:total_pop]}")
+  assert(r60[:p_pop] == 1_320_000, "60km p_pop expected 1320000, got #{r60[:p_pop]}")
+  assert(r60[:a_pop] == 80_000, "60km a_pop expected 80000, got #{r60[:a_pop]}")
+  assert(r60[:max_pop] == 800_000, "60km max_pop expected 800000, got #{r60[:max_pop]}")
+  puts "PASS [GeoProbe#pop_matrix]: cumulative population matrix verified across 5, 10, 20, and 60 km"
 
-  # Wilderness query (no populated rows within 50 km)
-  wild = probe.pop_matrix(lat: -45.0, lon: 170.0)
+  # Probe verification with GeoTag
+  probed = probe.probe(target, radius_km: 5.0)
+  assert(probed.size == 4, "Expected 4 places within 5 km, got #{probed.size}")
+  assert(probed.first[:name] == "Core City", "Expected nearest place Core City, got #{probed.first[:name]}")
+  puts "PASS [GeoProbe#probe]: GeoTag proximity query verified"
+
+  # GeoProbe#pop_spatial verification (returns Array<Mtaani::GeoPop> for P.PPL* and A.ADM3 within 60 km)
+  geo_pops = probe.pop_spatial(target)
+  assert(geo_pops.is_a?(Array) && geo_pops.size == 5, "Expected 5 GeoPop records within 60 km, got #{geo_pops.size}")
+  assert(geo_pops.all? { |gp| gp.is_a?(Mtaani::GeoPop) && gp.geotag.is_a?(Mtaani::GeoTag) && gp.population.is_a?(Integer) }, "Expected immutable Mtaani::GeoPop value objects")
+  assert(geo_pops.sum(&:population) == 1_400_000, "Expected total GeoPop population 1,400,000, got #{geo_pops.sum(&:population)}")
+  assert(probe.pop_spatial(wild_target = Mtaani::GeoTag.new_from_raw(-45.0, 170.0)).empty?, "Expected [] for empty wilderness region")
+  puts "PASS [GeoProbe#pop_spatial]: P.PPL* and A.ADM3 GeoPop extraction verified"
+
+  # Wilderness query (no populated rows within 60 km)
+  wild = probe.pop_matrix(wild_target)
   assert(wild.all? { |r| r[:rows_with_pop] == 0 && r[:total_pop] == 0 && r[:max_anchor] == "-" }, "Expected zeroed wilderness matrix")
   puts "PASS [GeoProbe#pop_matrix]: empty wilderness region returns zeroed buckets"
 
   # Error validation
   assert_raises(Mtaani::MinorError, "Expected MinorError for invalid latitude") do
-    probe.pop_matrix(lat: 95.0, lon: -122.0)
+    Mtaani::GeoTag.new_from_raw(95.0, -122.0)
+  end
+  assert_raises(Mtaani::MinorError, "Expected MinorError for non-GeoTag in pop_matrix") do
+    probe.pop_matrix("37.8086,-122.2564")
+  end
+  assert_raises(Mtaani::MinorError, "Expected MinorError for non-GeoTag in pop_spatial") do
+    probe.pop_spatial([target_lat, target_lon])
+  end
+  assert_raises(Mtaani::MinorError, "Expected MinorError for non-GeoTag in probe") do
+    probe.probe([target_lat, target_lon])
   end
   assert_raises(Mtaani::MajorError, "Expected MajorError for missing database") do
-    Mtaani::GeoProbe.new(db_path: File.join(tmpdir, "missing.sqlite3")).pop_matrix(lat: target_lat, lon: target_lon)
+    Mtaani::GeoProbe.new(db_path: File.join(tmpdir, "missing.sqlite3")).pop_matrix(target)
   end
-  puts "PASS [GeoProbe#pop_matrix]: coordinate and database error handling verified"
+  puts "PASS [GeoProbe]: GeoTag type checks, coordinate bounds, and database error handling verified"
 end

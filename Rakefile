@@ -133,9 +133,9 @@ namespace :db do
     require_relative "config/boot"
     require_relative "app/geo_probe"
 
-    rows = Mtaani::GeoProbe.new.probe(
-      lat:       args[:lat],
-      lon:       args[:lon],
+    target = Mtaani::GeoTag.new_from_raw(args[:lat], args[:lon])
+    rows   = Mtaani::GeoProbe.new.probe(
+      target,
       radius_km: args[:radius_km]
     )
 
@@ -171,15 +171,13 @@ namespace :db do
   POPMATRIX_POP_WIDTH    = 12
   POPMATRIX_ANCHOR_WIDTH = 28
 
-  desc "Build cumulative spatial population matrix (5, 10, 20, 50 km) around lat,lon (e.g., rake 'db:popmatrix[37.8086,-122.2564]')"
+  desc "Build cumulative spatial population matrix (5, 10, 20, 60 km) around lat,lon (e.g., rake 'db:popmatrix[37.8086,-122.2564]')"
   task :popmatrix, [:lat, :lon] do |_t, args|
     require_relative "config/boot"
     require_relative "app/geo_probe"
 
-    rows = Mtaani::GeoProbe.new.pop_matrix(
-      lat: args[:lat],
-      lon: args[:lon]
-    )
+    target = Mtaani::GeoTag.new_from_raw(args[:lat], args[:lon])
+    rows   = Mtaani::GeoProbe.new.pop_matrix(target)
 
     row_fmt = "| %#{POPMATRIX_RADIUS_WIDTH}s | %#{POPMATRIX_ROWS_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %-#{POPMATRIX_ANCHOR_WIDTH}s |"
 

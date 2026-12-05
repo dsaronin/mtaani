@@ -3,6 +3,7 @@
 require_relative "../lib/mtaani/environ"
 require_relative "../lib/mtaani/database"
 require_relative "../lib/mtaani/geo_tag"
+require_relative "../lib/mtaani/geo_pop"
 require_relative "../lib/mtaani/error"
 require_relative "../db/schema"
 
@@ -20,21 +21,25 @@ module Mtaani
   #
   # Usage:
   #   probe   = Mtaani::GeoProbe.new
-  #   results = probe.probe(lat: -6.7689, lon: 39.2547, radius_km: 5.0)
+  #   target  = Mtaani::GeoTag.new_from_raw(-6.7689, 39.2547)
+  #   results = probe.probe(target, radius_km: 5.0)
 # **************************************
   class GeoProbe
 # **************************************
     include Environ::Coercion
 
-    DEFAULT_RADIUS_KM          = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
-    RADIUS_RANGE               = Environ::Constants::RADIUS_KM_RANGE
-    POP_MATRIX_RADII_KM        = Environ::Constants::POP_MATRIX_RADII_KM
-    POP_MATRIX_FEATURE_CLASSES = Environ::Constants::POP_MATRIX_FEATURE_CLASSES
-    ADMIN_CLASS                = "A"
-    SETTLEMENT_CLASS           = "P"
-    ADMIN_SUBDIVISION_CODES    = %w[ADM3 ADM4].freeze
-    HYDRO_CLASS             = "H"
-    STREAM_CODE_PREFIX      = "STM%"
+    DEFAULT_RADIUS_KM             = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
+    MAX_ENVELOPE_KM               = Environ::Constants::MAX_ENVELOPE_KM
+    RADIUS_RANGE                  = Environ::Constants::RADIUS_KM_RANGE
+    POP_MATRIX_RADII_KM           = Environ::Constants::POP_MATRIX_RADII_KM
+    POP_MATRIX_FEATURE_CLASSES    = Environ::Constants::POP_MATRIX_FEATURE_CLASSES
+    ADMIN_CLASS                   = "A"
+    SETTLEMENT_CLASS              = "P"
+    ADMIN_SUBDIVISION_CODES       = %w[ADM3 ADM4].freeze
+    POP_SPATIAL_ADMIN_CODE        = "ADM3"
+    POP_SPATIAL_SETTLEMENT_PREFIX = "PPL%"
+    HYDRO_CLASS                   = "H"
+    STREAM_CODE_PREFIX            = "STM%"
 
     attr_reader :db_path
 
@@ -53,67 +58,94 @@ module Mtaani
     end
 
 # **************************************
-    # Returns all non-stream places within +radius_km+ of (+lat+, +lon+),
+    # Returns all non-stream places within +radius_km+ of +target_geotag+,
     # sorted ascending by great-circle distance.
     #
-    # @param lat [Numeric, String] target WGS84 latitude
-    # @param lon [Numeric, String] target WGS84 longitude
+    # @param target_geotag [Mtaani::GeoTag] target coordinate value object
     # @param radius_km [Numeric, String] search radius in km (default: 5.0)
     # @return [Array<Hash>] matched rows with raw administrative values
-    # @raise [Mtaani::MinorError] if coordinates or radius are invalid
+    # @raise [Mtaani::MinorError] if +target_geotag+ or +radius_km+ is invalid
     # @raise [Mtaani::MajorError] if the DB file is missing or invalid
 # **************************************
-    def probe(lat:, lon:, radius_km: DEFAULT_RADIUS_KM)
-      target = GeoTag.new_from_raw(lat, lon)
+    def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
+      target = validate_geotag(target_geotag)
       radius = coerce_radius(radius_km)
 
-      raise Mtaani::MajorError, "Database file not found: #{@db_path}" unless File.exist?(@db_path)
-
-      conn = Database.connect!(db_path: @db_path)
-      Schema.verify!(conn)
-
-      rows = fetch_candidates(conn, target.bounding_box(radius))
-      filter_and_sort(rows, target, radius)
-    rescue StandardError => e
-      raise e if e.is_a?(Mtaani::MtaaniError)
-
-      raise Mtaani::MajorError, "GeoProbe failed for #{@db_path}: #{e.message}"
-    ensure
-      Database.disconnect!
+      with_connection(:probe) do |conn|
+        rows = fetch_candidates(conn, target.bounding_box(radius))
+        filter_and_sort(rows, target, radius)
+      end
     end
 
 # **************************************
     # Builds a cumulative spatial population matrix across +radii_km+
-    # (default: 5, 10, 20, 50 km) around (+lat+, +lon+) for populated
+    # (default: 5, 10, 20, 60 km) around +target_geotag+ for populated
     # settlement (P) and administrative (A) records.
     #
-    # @param lat [Numeric, String] target WGS84 latitude
-    # @param lon [Numeric, String] target WGS84 longitude
+    # @param target_geotag [Mtaani::GeoTag] target coordinate value object
     # @param radii_km [Array<Numeric>] cumulative distance thresholds in km
     # @return [Array<Hash>] ordered per-radius population summaries
-    # @raise [Mtaani::MinorError] if coordinates or radii are invalid
+    # @raise [Mtaani::MinorError] if +target_geotag+ or +radii_km+ is invalid
     # @raise [Mtaani::MajorError] if the DB file is missing or invalid
 # **************************************
-    def pop_matrix(lat:, lon:, radii_km: POP_MATRIX_RADII_KM)
-      target = GeoTag.new_from_raw(lat, lon)
+    def pop_matrix(target_geotag, radii_km: POP_MATRIX_RADII_KM)
+      target = validate_geotag(target_geotag)
       radii  = normalize_radii(radii_km)
 
+      with_connection(:pop_matrix) do |conn|
+        rows = fetch_pop_candidates(conn, target.bounding_box(radii.last))
+        aggregate_pop_matrix(rows, target, radii)
+      end
+    end
+
+# **************************************
+    # Returns populated +P.PPL*+ and +A.ADM3+ records within +radius_km+ of
+    # +target_geotag+ as immutable {Mtaani::GeoPop} value objects.
+    #
+    # @param target_geotag [Mtaani::GeoTag] center coordinate value object
+    # @param radius_km [Numeric, String] bounding radius in km (default: 60.0)
+    # @return [Array<Mtaani::GeoPop>] qualifying population sources within +radius_km+
+    # @raise [Mtaani::MinorError] if +target_geotag+ or +radius_km+ is invalid
+    # @raise [Mtaani::MajorError] if the DB file is missing or invalid
+# **************************************
+    def pop_spatial(target_geotag, radius_km: MAX_ENVELOPE_KM)
+      target = validate_geotag(target_geotag)
+      radius = coerce_radius(radius_km)
+
+      with_connection(:pop_spatial) do |conn|
+        rows = fetch_pop_spatial_candidates(conn, target.bounding_box(radius))
+        build_geo_pops(rows, target, radius)
+      end
+    end
+
+    private
+
+# **************************************
+    # Verifies database existence and schema, yields an active connection, and
+    # ensures disconnection while wrapping unexpected errors in +Mtaani::MajorError+.
+# **************************************
+    def with_connection(operation)
       raise Mtaani::MajorError, "Database file not found: #{@db_path}" unless File.exist?(@db_path)
 
       conn = Database.connect!(db_path: @db_path)
       Schema.verify!(conn)
-
-      rows = fetch_pop_candidates(conn, target.bounding_box(radii.last))
-      aggregate_pop_matrix(rows, target, radii)
+      yield conn
     rescue StandardError => e
       raise e if e.is_a?(Mtaani::MtaaniError)
 
-      raise Mtaani::MajorError, "GeoProbe pop_matrix failed for #{@db_path}: #{e.message}"
+      raise Mtaani::MajorError, "GeoProbe #{operation} failed for #{@db_path}: #{e.message}"
     ensure
       Database.disconnect!
     end
 
-    private
+# **************************************
+    # Verifies that +target_geotag+ is a {Mtaani::GeoTag} value object.
+# **************************************
+    def validate_geotag(target_geotag)
+      return target_geotag if target_geotag.is_a?(Mtaani::GeoTag)
+
+      raise Mtaani::MinorError, "target_geotag must be a Mtaani::GeoTag (got #{target_geotag.class})"
+    end
 
 # **************************************
     # Validates and coerces +raw_radius+ against +RADIUS_RANGE+.
@@ -277,6 +309,55 @@ module Mtaani
       end
 
       buckets
+    end
+
+# **************************************
+    # Queries +places_rtree+ and +places+ within +bbox+ for populated +P.PPL*+
+    # and +A.ADM3+ records.
+# **************************************
+    def fetch_pop_spatial_candidates(conn, bbox)
+      sql = ActiveRecord::Base.sanitize_sql_array([
+        <<~SQL,
+          SELECT p.population,
+                 p.latitude,
+                 p.longitude
+          FROM places_rtree r
+          INNER JOIN places p
+            ON p.geonameid = r.id
+          WHERE r.min_lat <= ?
+            AND r.max_lat >= ?
+            AND r.min_lon <= ?
+            AND r.max_lon >= ?
+            AND p.population > 0
+            AND (
+              (p.feature_class = ? AND p.feature_code LIKE ?)
+              OR (p.feature_class = ? AND p.feature_code = ?)
+            );
+        SQL
+        bbox[:max_lat],
+        bbox[:min_lat],
+        bbox[:max_lon],
+        bbox[:min_lon],
+        SETTLEMENT_CLASS,
+        POP_SPATIAL_SETTLEMENT_PREFIX,
+        ADMIN_CLASS,
+        POP_SPATIAL_ADMIN_CODE
+      ])
+
+      conn.select_all(sql).to_a
+    end
+
+# **************************************
+    # Filters candidate rows by exact Haversine +radius_km+ and maps them into
+    # immutable {Mtaani::GeoPop} instances.
+# **************************************
+    def build_geo_pops(rows, target, radius_km)
+      rows.each_with_object([]) do |row, acc|
+        candidate_tag = GeoTag.new(lat: row["latitude"].to_f, lon: row["longitude"].to_f)
+        next if target.distance_to(candidate_tag) > radius_km
+
+        acc << GeoPop.new(geotag: candidate_tag, population: row["population"].to_i)
+      end
     end
 
 # **************************************

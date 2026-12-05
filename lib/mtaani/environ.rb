@@ -91,6 +91,7 @@ end
 require_relative "environ/weightings"
 require_relative "database"
 require_relative "geo_tag"
+require_relative "geo_pop"
 require_relative "geo_place"
 require_relative "geo_data"
 require_relative "location_data"
