@@ -198,12 +198,9 @@ module Mtaani
     # records, and sorts ascending by distance then name.
 # **************************************
     def filter_and_sort(rows, target, radius_km)
-      matches = rows.each_with_object([]) do |row, acc|
-        candidate_tag = GeoTag.new(lat: row["latitude"].to_f, lon: row["longitude"].to_f)
-        dist_km       = target.distance_to(candidate_tag)
-        next if dist_km > radius_km
-
-        acc << {
+      matches = []
+      each_within_radius(rows, target, radius_km) do |row, _candidate_tag, dist_km|
+        matches << {
           is_admin_subdivision: admin_subdivision?(row["feature_class"], row["feature_code"]),
           name:                 row["name"],
           dist_km:              dist_km,
@@ -279,7 +276,7 @@ module Mtaani
     end
 
 # **************************************
-    # Buckets Haversine-filtered rows into cumulative radius summaries.
+# Buckets Haversine-filtered rows into cumulative radius summaries.
 # **************************************
     def aggregate_pop_matrix(rows, target, radii)
       buckets = radii.map do |radius|
@@ -294,11 +291,7 @@ module Mtaani
         }
       end
 
-      rows.each do |row|
-        candidate_tag = GeoTag.new(lat: row["latitude"].to_f, lon: row["longitude"].to_f)
-        dist_km       = target.distance_to(candidate_tag)
-        next if dist_km > radii.last
-
+      each_within_radius(rows, target, radii.last) do |row, _candidate_tag, dist_km|
         pop     = row["population"].to_i
         f_class = row["feature_class"]
         anchor  = "#{row['name']} (#{format('%.2f', dist_km)} km)"
@@ -326,11 +319,24 @@ module Mtaani
     # immutable {Mtaani::GeoPop} instances.
 # **************************************
     def build_geo_pops(rows, target, radius_km)
-      rows.each_with_object([]) do |row, acc|
-        candidate_tag = GeoTag.new(lat: row["latitude"].to_f, lon: row["longitude"].to_f)
-        next if target.distance_to(candidate_tag) > radius_km
+      pops = []
+      each_within_radius(rows, target, radius_km) do |row, candidate_tag, _dist_km|
+        pops << GeoPop.new(geotag: candidate_tag, population: row["population"].to_i)
+      end
+      pops
+    end
 
-        acc << GeoPop.new(geotag: candidate_tag, population: row["population"].to_i)
+# **************************************
+    # Constructs a {Mtaani::GeoTag} for each SQL row, filters by great-circle
+    # Haversine +max_radius_km+, and yields +[row, candidate_tag, dist_km]+.
+# **************************************
+    def each_within_radius(rows, target, max_radius_km)
+      rows.each do |row|
+        candidate_tag = GeoTag.new(lat: row["latitude"].to_f, lon: row["longitude"].to_f)
+        dist_km       = target.distance_to(candidate_tag)
+        next if dist_km > max_radius_km
+
+        yield row, candidate_tag, dist_km
       end
     end
 
