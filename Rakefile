@@ -207,4 +207,62 @@ namespace :db do
     abort e.message
   end
 
+  RADAR_LABEL_WIDTH    = 24
+  RADAR_DENSITY_WIDTH  = 13
+  RADAR_MATRIX_WIDTH   = 32
+  RADAR_METRIC_WIDTH   = 10
+  RADAR_LANDMARK_WIDTH = 9
+
+  RADAR_CALIBRATION_BENCHMARKS = [
+    { label: "369 Palm Oakland",     lat: 37.8124,  lon: -122.2537 },
+    { label: "Mikocheni B, Dar.", lat: -6.7689,  lon: 39.2547 },
+    { label: "Mount Wilson Obs.",    lat: 34.2243,  lon: -118.0570 },
+    { label: "Irente VP, TZ",   lat: -4.8117,  lon: 38.2886 },
+    { label: "TwinLakes, CA",   lat: 38.1531,  lon: -119.3492 },
+    { label: "Sand Flat CG",    lat: 38.7630,  lon: -120.3272 }
+  ].freeze
+
+  desc "Evaluate GeopopRadar for lat,lon or run calibration suite (e.g., rake 'db:geopop_radar[34.2243,-118.0570]')"
+  task :geopop_radar, [:lat, :lon] do |_t, args|
+    require_relative "config/boot"
+    require_relative "app/geopop_radar"
+
+    targets = if args[:lat].to_s.strip.empty? && args[:lon].to_s.strip.empty?
+                RADAR_CALIBRATION_BENCHMARKS.map do |bm|
+                  { label: bm[:label], geotag: Mtaani::GeoTag.new_from_raw(bm[:lat], bm[:lon]) }
+                end
+              else
+                tag = Mtaani::GeoTag.new_from_raw(args[:lat], args[:lon])
+                [{ label: "Custom #{tag}", geotag: tag }]
+              end
+
+    probe   = Mtaani::GeoProbe.new
+    row_fmt = "| %-#{RADAR_LABEL_WIDTH}s | %-#{RADAR_DENSITY_WIDTH}s | %-#{RADAR_MATRIX_WIDTH}s | %#{RADAR_METRIC_WIDTH}s | %#{RADAR_METRIC_WIDTH}s | %#{RADAR_METRIC_WIDTH}s | %#{RADAR_METRIC_WIDTH}s | %-#{RADAR_LANDMARK_WIDTH}s |"
+
+    puts format(row_fmt, "Label", "Density", "pop_matrix [5,10,20,60]", "CenterLog", "NormLap", "Asymmetry", "Bearing", "Landmark?")
+    puts format(
+      "|-%-#{RADAR_LABEL_WIDTH}s-|-%-#{RADAR_DENSITY_WIDTH}s-|-%-#{RADAR_MATRIX_WIDTH}s-|-%#{RADAR_METRIC_WIDTH}s-|-%#{RADAR_METRIC_WIDTH}s-|-%#{RADAR_METRIC_WIDTH}s-|-%#{RADAR_METRIC_WIDTH}s-|-%-#{RADAR_LANDMARK_WIDTH}s-|",
+      "-" * RADAR_LABEL_WIDTH, "-" * RADAR_DENSITY_WIDTH, "-" * RADAR_MATRIX_WIDTH,
+      "-" * RADAR_METRIC_WIDTH, "-" * RADAR_METRIC_WIDTH, "-" * RADAR_METRIC_WIDTH,
+      "-" * RADAR_METRIC_WIDTH, "-" * RADAR_LANDMARK_WIDTH
+    )
+
+    targets.each do |entry|
+      radar = Mtaani::GeopopRadar.new(entry[:geotag], probe: probe)
+      puts format(
+        row_fmt,
+        entry[:label].to_s[0, RADAR_LABEL_WIDTH],
+        radar.population_density.to_s,
+        radar.pop_matrix.inspect[0, RADAR_MATRIX_WIDTH],
+        format("%.2f", radar.center_log_mass),
+        format("%.3f", radar.normalized_laplacian),
+        format("%.3f", radar.vertex_asymmetry),
+        format("%.1f", radar.gradient_bearing_deg),
+        radar.prefer_landmark?.to_s
+      )
+    end
+  rescue Mtaani::MtaaniError => e
+    abort e.message
+  end
+
 end   # namespace

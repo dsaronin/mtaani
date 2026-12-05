@@ -166,13 +166,34 @@ module Mtaani
       DEFAULT_FORMAT            = FORMAT_MODES[0]
       DEFAULT_NOISE_FILTER      = NOISE_TIER_BY_KEY[:standard]
       DEFAULT_INCLUDE_PPLX      = true
-      DEFAULT_LOCAL_RADIUS_KM   = 15.0
-      DEFAULT_FEATURE_RADIUS_KM = 5.0
-      DEFAULT_MAX_FEATURES      = 3
-      MAX_ENVELOPE_KM           = 60.0
-      POP_MATRIX_RADII_KM       = [5.0, 10.0, 20.0, MAX_ENVELOPE_KM].freeze
+      DEFAULT_LOCAL_RADIUS_KM    = 15.0
+      DEFAULT_FEATURE_RADIUS_KM  = 5.0
+      DEFAULT_MAX_FEATURES       = 3
+      MAX_ENVELOPE_KM            = 60.0
+      POP_MATRIX_RADII_KM        = [5.0, 10.0, 20.0, MAX_ENVELOPE_KM].freeze
       POP_MATRIX_FEATURE_CLASSES = %w[A P].freeze
-      DEFAULT_CACHE_CAPACITY    = 10
+      DEFAULT_CACHE_CAPACITY     = 10
+
+      # GeopopRadar Spatial Stencil & Classification Constants
+      HEX_SPACING_KM           = 30.0
+      STENCIL_SAMPLE_RADIUS_KM = 20.0
+      HEX_VERTEX_COUNT         = 6
+      HEX_ANGLES_RAD           = (0...HEX_VERTEX_COUNT).map { |k| k * Math::PI / 3.0 }.freeze
+      POPULATION_DENSITIES     = %i[urban suburban urban_fringe rural desolate].freeze
+      LANDMARK_DENSITIES       = %i[urban_fringe desolate].freeze
+      LOG_URBAN_THRESHOLD      = 5.3
+      LOG_SUBURBAN_THRESHOLD   = 4.5
+      LOG_RURAL_THRESHOLD      = 3.0
+      URBAN_LAPLACIAN_MAX      = 0.15
+      FRINGE_LAPLACIAN_MIN     = 0.35
+      FRINGE_ASYMMETRY_MIN     = 0.40
+      LOG_MASS_OFFSET          = 1.0
+      LAPLACIAN_NUMERATOR      = 2.0
+      LAPLACIAN_DENOMINATOR    = 3.0
+      GRADIENT_DENOMINATOR     = 3.0
+      MIN_NORM_DENOMINATOR     = 1.0
+      RAD_TO_DEG               = 180.0 / Math::PI
+      FULL_CIRCLE_DEG          = 360.0
 
     end  # module
 
