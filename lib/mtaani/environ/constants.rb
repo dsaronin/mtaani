@@ -174,23 +174,21 @@ module Mtaani
       POP_MATRIX_FEATURE_CLASSES = %w[A P].freeze
       DEFAULT_CACHE_CAPACITY     = 10
 
-      # GeopopRadar Spatial Stencil & Classification Constants
+      # GeopopRadar Spatial Stencil & Empirical Field Constants (Draft v0.6)
+      LENS_RADII_KM            = [5.0, 10.0, 20.0].freeze
+      SPOT_PROXY_RADIUS_KM     = 5.0
       HEX_SPACING_KM           = 30.0
       STENCIL_SAMPLE_RADIUS_KM = 20.0
       HEX_VERTEX_COUNT         = 6
       HEX_ANGLES_RAD           = (0...HEX_VERTEX_COUNT).map { |k| k * Math::PI / 3.0 }.freeze
-      POPULATION_DENSITIES     = %i[urban suburban urban_fringe rural desolate].freeze
-      LANDMARK_DENSITIES       = %i[urban_fringe desolate].freeze
-      LOG_URBAN_THRESHOLD      = 5.3
-      LOG_SUBURBAN_THRESHOLD   = 4.5
-      LOG_RURAL_THRESHOLD      = 3.0
-      URBAN_LAPLACIAN_MAX      = 0.15
-      FRINGE_LAPLACIAN_MIN     = 0.35
-      FRINGE_ASYMMETRY_MIN     = 0.40
+      HEX_AZIMUTHS_DEG         = (0...HEX_VERTEX_COUNT).map { |k| k * 60.0 }.freeze
+      PULL_SOFTENING_KM        = 10.0
+      PULL_REF_MAX             = 2_000_000.0
+      WEIGHT_SCALE_MIN         = 1
+      WEIGHT_SCALE_MAX         = 100
       LOG_MASS_OFFSET          = 1.0
       LAPLACIAN_NUMERATOR      = 2.0
       LAPLACIAN_DENOMINATOR    = 3.0
-      GRADIENT_DENOMINATOR     = 3.0
       MIN_NORM_DENOMINATOR     = 1.0
       RAD_TO_DEG               = 180.0 / Math::PI
       FULL_CIRCLE_DEG          = 360.0
