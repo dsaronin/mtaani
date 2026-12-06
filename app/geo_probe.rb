@@ -30,10 +30,12 @@ module Mtaani
 
     DEFAULT_RADIUS_KM       = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
     MAX_ENVELOPE_KM         = Environ::Constants::MAX_ENVELOPE_KM
+    SPOT_PROXY_RADIUS_KM    = Environ::Constants::SPOT_PROXY_RADIUS_KM
     RADIUS_RANGE            = Environ::Constants::RADIUS_KM_RANGE
     POP_MATRIX_RADII_KM     = Environ::Constants::POP_MATRIX_RADII_KM
     ADMIN_CLASS             = "A"
     SETTLEMENT_CLASS        = "P"
+    SPOT_CLASS              = "S"
     ADMIN_SUBDIVISION_CODES = %w[ADM3 ADM4].freeze
     POP_ADMIN_CODE          = "ADM3"
     POP_SETTLEMENT_PREFIX   = "PPL%"
@@ -117,6 +119,29 @@ module Mtaani
       end
     end
 
+# **************************************
+    # Counts +feature_class = 'S'+ (spot/structure) records within +radius_km+
+    # for each {Mtaani::GeoTag} in +geotags+ using a single database session.
+    #
+    # @param geotags [Array<Mtaani::GeoTag>] target coordinates to inspect
+    # @param radius_km [Numeric, String] bounding radius in km (default: 5.0)
+    # @return [Hash{Mtaani::GeoTag => Integer}] count per requested GeoTag
+    # @raise [Mtaani::MinorError] if +geotags+ or +radius_km+ is invalid
+    # @raise [Mtaani::MajorError] if the DB file is missing or invalid
+# **************************************
+    def spot_counts_within(geotags, radius_km: SPOT_PROXY_RADIUS_KM)
+      tags   = validate_geotag_list(geotags)
+      radius = coerce_radius(radius_km)
+      return {} if tags.empty?
+
+      with_connection(:spot_counts_within) do |conn|
+        tags.each_with_object({}) do |tag, counts|
+          rows        = fetch_spot_rows(conn, tag.bounding_box(radius))
+          counts[tag] = count_within_radius(rows, tag, radius)
+        end
+      end
+    end
+
     private
 
 # **************************************
@@ -144,6 +169,17 @@ module Mtaani
       return target_geotag if target_geotag.is_a?(Mtaani::GeoTag)
 
       raise Mtaani::MinorError, "target_geotag must be a Mtaani::GeoTag (got #{target_geotag.class})"
+    end
+
+# **************************************
+    # Verifies that +geotags+ is an Enumerable of {Mtaani::GeoTag} objects.
+# **************************************
+    def validate_geotag_list(geotags)
+      unless geotags.is_a?(Enumerable) && !geotags.is_a?(String)
+        raise Mtaani::MinorError, "geotags must be an Enumerable of Mtaani::GeoTag (got #{geotags.class})"
+      end
+
+      geotags.map { |tag| validate_geotag(tag) }
     end
 
 # **************************************
@@ -315,15 +351,52 @@ module Mtaani
     end
 
 # **************************************
+    # Queries +places_rtree+ and +places+ within +bbox+ for +feature_class = 'S'+
+    # records regardless of population.
+# **************************************
+    def fetch_spot_rows(conn, bbox)
+      sql = ActiveRecord::Base.sanitize_sql_array([
+        <<~SQL,
+          SELECT p.latitude,
+                 p.longitude
+          FROM places_rtree r
+          INNER JOIN places p
+            ON p.geonameid = r.id
+          WHERE r.min_lat <= ?
+            AND r.max_lat >= ?
+            AND r.min_lon <= ?
+            AND r.max_lon >= ?
+            AND p.feature_class = ?;
+        SQL
+        bbox[:max_lat],
+        bbox[:min_lat],
+        bbox[:max_lon],
+        bbox[:min_lon],
+        SPOT_CLASS
+      ])
+
+      conn.select_all(sql).to_a
+    end
+
+# **************************************
     # Filters candidate rows by exact Haversine +radius_km+ and maps them into
-    # immutable {Mtaani::GeoPop} instances.
+    # immutable {Mtaani::GeoPop} instances preserving +name+.
 # **************************************
     def build_geo_pops(rows, target, radius_km)
       pops = []
       each_within_radius(rows, target, radius_km) do |row, candidate_tag, _dist_km|
-        pops << GeoPop.new(geotag: candidate_tag, population: row["population"].to_i)
+        pops << GeoPop.new(name: row["name"], geotag: candidate_tag, population: row["population"].to_i)
       end
       pops
+    end
+
+# **************************************
+    # Counts SQL rows falling within exact Haversine +radius_km+ of +target+.
+# **************************************
+    def count_within_radius(rows, target, radius_km)
+      count = 0
+      each_within_radius(rows, target, radius_km) { count += 1 }
+      count
     end
 
 # **************************************
