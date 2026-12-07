@@ -207,25 +207,44 @@ namespace :db do
     abort e.message
   end
 
-  RADAR_LABEL_WIDTH    = 24
-  RADAR_DENSITY_WIDTH  = 13
-  RADAR_MATRIX_WIDTH   = 32
-  RADAR_METRIC_WIDTH   = 10
-  RADAR_LANDMARK_WIDTH = 9
+RADAR_LENS_COL_WIDTHS  = [4, 18, 22, 18, 4, 22, 9, 6, 4, 3].freeze
+  RADAR_LENS_HEADERS     = [
+    "Lens",
+    "Pop-k [5, 10, 20]",
+    "Dens [5, 10, 20] /km2",
+    "Z-Cap% [5, 10, 20]",
+    "S@5",
+    "Anchor Name",
+    "AnchorPop",
+    "Dist",
+    "Brg",
+    "Wt"
+  ].freeze
+  RADAR_LENS_ALIGNMENTS  = %i[left left left left right left right right right right].freeze
+  RADAR_INNER_TIER_COUNT = 3
+  RADAR_PERCENT_SCALE    = 100.0
+  RADAR_KILO_SCALE       = 1_000.0
+  RADAR_EMPTY_CELL       = "-"
 
   RADAR_CALIBRATION_BENCHMARKS = [
-    { label: "369 Palm Oakland",     lat: 37.8124,  lon: -122.2537 },
-    { label: "Mikocheni B, Dar.", lat: -6.7689,  lon: 39.2547 },
-    { label: "Mount Wilson Obs.",    lat: 34.2243,  lon: -118.0570 },
-    { label: "Irente VP, TZ",   lat: -4.8117,  lon: 38.2886 },
-    { label: "TwinLakes, CA",   lat: 38.1531,  lon: -119.3492 },
-    { label: "Sand Flat CG",    lat: 38.7630,  lon: -120.3272 }
+    { label: "369 Palm, Oakland, CA",    lat: 37.8104,  lon: -122.2564 },
+    { label: "Mikocheni B, Dar es Sal.", lat: -6.7686,  lon: 39.2536 },
+    { label: "San Leandro, CA",          lat: 37.7249,  lon: -122.1561 },
+    { label: "Mount Wilson Obs., CA",    lat: 34.2243,  lon: -118.0570 },
+    { label: "Irente Viewpoint, TZ",     lat: -4.7917,  lon: 38.2817 },
+    { label: "Mombo, Tanzania",          lat: -4.8833,  lon: 38.2833 },
+    { label: "Twin Lakes, CA",           lat: 38.1519,  lon: -119.3447 },
+    { label: "Sand Flat Campground, CA", lat: 38.7630,  lon: -120.3272 }
   ].freeze
 
-  desc "Evaluate GeopopRadar for lat,lon or run calibration suite (e.g., rake 'db:geopop_radar[34.2243,-118.0570]')"
+  desc "Render empirical 7-lens GeopopRadar tables (e.g., rake 'db:geopop_radar[34.2243,-118.0570]')"
   task :geopop_radar, [:lat, :lon] do |_t, args|
     require_relative "config/boot"
     require_relative "app/geopop_radar"
+
+    format_k_pop = lambda do |pop|
+      pop.zero? ? RADAR_EMPTY_CELL : (pop / RADAR_KILO_SCALE).round.to_s
+    end
 
     targets = if args[:lat].to_s.strip.empty? && args[:lon].to_s.strip.empty?
                 RADAR_CALIBRATION_BENCHMARKS.map do |bm|
@@ -236,30 +255,51 @@ namespace :db do
                 [{ label: "Custom #{tag}", geotag: tag }]
               end
 
-    probe   = Mtaani::GeoProbe.new
-    row_fmt = "| %-#{RADAR_LABEL_WIDTH}s | %-#{RADAR_DENSITY_WIDTH}s | %-#{RADAR_MATRIX_WIDTH}s | %#{RADAR_METRIC_WIDTH}s | %#{RADAR_METRIC_WIDTH}s | %#{RADAR_METRIC_WIDTH}s | %#{RADAR_METRIC_WIDTH}s | %-#{RADAR_LANDMARK_WIDTH}s |"
+    row_fmt = RADAR_LENS_COL_WIDTHS.zip(RADAR_LENS_ALIGNMENTS).map do |width, align|
+      align == :left ? "%-#{width}s" : "%#{width}s"
+    end.join(" | ").then { |inner| "| #{inner} |" }
 
-    puts format(row_fmt, "Label", "Density", "pop_matrix [5,10,20,60]", "CenterLog", "NormLap", "Asymmetry", "Bearing", "Landmark?")
-    puts format(
-      "|-%-#{RADAR_LABEL_WIDTH}s-|-%-#{RADAR_DENSITY_WIDTH}s-|-%-#{RADAR_MATRIX_WIDTH}s-|-%#{RADAR_METRIC_WIDTH}s-|-%#{RADAR_METRIC_WIDTH}s-|-%#{RADAR_METRIC_WIDTH}s-|-%#{RADAR_METRIC_WIDTH}s-|-%-#{RADAR_LANDMARK_WIDTH}s-|",
-      "-" * RADAR_LABEL_WIDTH, "-" * RADAR_DENSITY_WIDTH, "-" * RADAR_MATRIX_WIDTH,
-      "-" * RADAR_METRIC_WIDTH, "-" * RADAR_METRIC_WIDTH, "-" * RADAR_METRIC_WIDTH,
-      "-" * RADAR_METRIC_WIDTH, "-" * RADAR_LANDMARK_WIDTH
-    )
+    sep_line = RADAR_LENS_COL_WIDTHS.map { |width| "-" * width }.join("-|-").then { |inner| "|-#{inner}-|" }
+    probe    = Mtaani::GeoProbe.new
 
     targets.each do |entry|
       radar = Mtaani::GeopopRadar.new(entry[:geotag], probe: probe)
+      puts
       puts format(
-        row_fmt,
-        entry[:label].to_s[0, RADAR_LABEL_WIDTH],
-        radar.population_density.to_s,
-        radar.pop_matrix.inspect[0, RADAR_MATRIX_WIDTH],
-        format("%.2f", radar.center_log_mass),
-        format("%.3f", radar.normalized_laplacian),
-        format("%.3f", radar.vertex_asymmetry),
-        format("%.1f", radar.gradient_bearing_deg),
-        radar.prefer_landmark?.to_s
+        "=== %s (%s) | Z@60 Pop: %sk (%.0f /km2) | CenterLog: %.2f | RawLap: %.5f | NormLap: %.3f | Asym: %.3f ===",
+        entry[:label],
+        radar.target_geotag,
+        format_k_pop.call(radar.envelope_pop),
+        radar.envelope_density,
+        radar.center_log_mass,
+        radar.raw_laplacian,
+        radar.normalized_laplacian,
+        radar.vertex_asymmetry
       )
+      puts format(row_fmt, *RADAR_LENS_HEADERS)
+      puts sep_line
+
+      lenses = [radar.center_lens, *radar.hex_lenses]
+      lenses.each do |lens|
+        lens_label = lens.id == :center ? "X" : "J#{lens.id.to_s.delete_prefix('hex_')}"
+        pops_str   = "[#{lens.pops.first(RADAR_INNER_TIER_COUNT).map { |p| format_k_pop.call(p) }.join(', ')}]"
+        dens_str   = "[#{lens.densities.first(RADAR_INNER_TIER_COUNT).map { |d| format('%.0f', d) }.join(', ')}]"
+        zcap_str   = "[#{lens.z_capture_ratios.first(RADAR_INNER_TIER_COUNT).map { |r| format('%.0f', r * RADAR_PERCENT_SCALE) }.join(', ')}]"
+        spot_str   = lens.spot_count_5km ? lens.spot_count_5km.to_s : RADAR_EMPTY_CELL
+
+        arrow      = lens.arrow
+        name_str   = arrow ? arrow.name.to_s[0, RADAR_LENS_COL_WIDTHS[5]] : RADAR_EMPTY_CELL
+        apop_str   = arrow ? format_k_pop.call(arrow.population) : RADAR_EMPTY_CELL
+        dist_str   = arrow ? format("%.1f", arrow.distance_km) : RADAR_EMPTY_CELL
+        brg_str    = arrow ? format("%.0f", arrow.bearing_deg) : RADAR_EMPTY_CELL
+        wt_str     = arrow ? arrow.weight.to_s : "0"
+
+        puts format(
+          row_fmt,
+          lens_label, pops_str, dens_str, zcap_str, spot_str,
+          name_str, apop_str, dist_str, brg_str, wt_str
+        )
+      end
     end
   rescue Mtaani::MtaaniError => e
     abort e.message

@@ -1,59 +1,60 @@
 # frozen_string_literal: true
 
 require_relative "../lib/mtaani/environ"
-require_relative "../lib/mtaani/geo_tag"
-require_relative "../lib/mtaani/geo_pop"
-require_relative "../lib/mtaani/error"
 require_relative "geo_probe"
 
 # **************************************
 module Mtaani
 # **************************************
   # Probes the demographic scalar field around a target {Mtaani::GeoTag} using a
-  # regular 6-vertex hexagonal spatial stencil and discrete 2D Laplacian /
-  # gradient operators to classify +population_density+ (:urban, :suburban,
-  # :urban_fringe, :rural, :desolate) and measure directional urban pull.
+  # three-tier Z / X / J spatial reference frame:
+  # - Z sphere (60 km): regional background population and areal density
+  # - X center lens (5, 10, 20, 60 km): immediate local spot-meters
+  # - Six hexagonal J lenses (5, 10, 20 km at 30 km spacing): directional horizon
+  #
+  # Computes areal densities, Z-capture ratios, per-lens 20 km {Mtaani::GravityArrow}
+  # vectors, 5 km S.* structure pinhole counts when @5 population is zero, and
+  # retained discrete Laplacian / asymmetry diagnostics without heuristic labels.
   #
   # Usage:
   #   target = Mtaani::GeoTag.new_from_raw(34.2243, -118.0570)
   #   radar  = Mtaani::GeopopRadar.new(target)
-  #   radar.population_density # => :urban_fringe
+  #   radar.hex_lenses.map(&:arrow)
 # **************************************
   class GeopopRadar
 # **************************************
     RADII_KM                 = Environ::Constants::POP_MATRIX_RADII_KM
+    LENS_RADII_KM            = Environ::Constants::LENS_RADII_KM
+    SPOT_PROXY_RADIUS_KM     = Environ::Constants::SPOT_PROXY_RADIUS_KM
     HEX_SPACING_KM           = Environ::Constants::HEX_SPACING_KM
     STENCIL_SAMPLE_RADIUS_KM = Environ::Constants::STENCIL_SAMPLE_RADIUS_KM
     MAX_ENVELOPE_KM          = Environ::Constants::MAX_ENVELOPE_KM
     HEX_VERTEX_COUNT         = Environ::Constants::HEX_VERTEX_COUNT
-    HEX_ANGLES_RAD           = Environ::Constants::HEX_ANGLES_RAD
+    HEX_AZIMUTHS_DEG         = Environ::Constants::HEX_AZIMUTHS_DEG
     KM_PER_DEG_LAT           = Environ::Constants::KM_PER_DEGREE_LAT
     DEG_TO_RAD               = Environ::Constants::DEG_TO_RAD
     RAD_TO_DEG               = Environ::Constants::RAD_TO_DEG
     MIN_POLAR_COS_LAT        = Environ::Constants::MIN_POLAR_COS_LAT
     FULL_CIRCLE_DEG          = Environ::Constants::FULL_CIRCLE_DEG
-    POPULATION_DENSITIES     = Environ::Constants::POPULATION_DENSITIES
-    LANDMARK_DENSITIES       = Environ::Constants::LANDMARK_DENSITIES
-    LOG_URBAN_THRESHOLD      = Environ::Constants::LOG_URBAN_THRESHOLD
-    LOG_SUBURBAN_THRESHOLD   = Environ::Constants::LOG_SUBURBAN_THRESHOLD
-    LOG_RURAL_THRESHOLD      = Environ::Constants::LOG_RURAL_THRESHOLD
-    URBAN_LAPLACIAN_MAX      = Environ::Constants::URBAN_LAPLACIAN_MAX
-    FRINGE_LAPLACIAN_MIN     = Environ::Constants::FRINGE_LAPLACIAN_MIN
-    FRINGE_ASYMMETRY_MIN     = Environ::Constants::FRINGE_ASYMMETRY_MIN
+    PULL_SOFTENING_KM        = Environ::Constants::PULL_SOFTENING_KM
+    PULL_DIST_EXPONENT       = Environ::Constants::PULL_DIST_EXPONENT
+    PULL_REF_MAX             = Environ::Constants::PULL_REF_MAX
+    PULL_WEIGHT_EXPONENT     = Environ::Constants::PULL_WEIGHT_EXPONENT
+    WEIGHT_SCALE_MIN         = Environ::Constants::WEIGHT_SCALE_MIN
+    WEIGHT_SCALE_MAX         = Environ::Constants::WEIGHT_SCALE_MAX
     LOG_MASS_OFFSET          = Environ::Constants::LOG_MASS_OFFSET
     LAPLACIAN_NUMERATOR      = Environ::Constants::LAPLACIAN_NUMERATOR
     LAPLACIAN_DENOMINATOR    = Environ::Constants::LAPLACIAN_DENOMINATOR
-    GRADIENT_DENOMINATOR     = Environ::Constants::GRADIENT_DENOMINATOR
     MIN_NORM_DENOMINATOR     = Environ::Constants::MIN_NORM_DENOMINATOR
 
-    attr_reader :target_geotag, :pop_matrix, :center_log_mass, :vertex_log_masses, :gradient_vector
+    attr_reader :target_geotag, :envelope_pop, :envelope_density, :center_lens, :hex_lenses
 
 # **************************************
-    # Validates +target_geotag+ and +probe+, delegates spatial field computation
-    # to private {#action!}, and freezes the resulting immutable value object.
+    # Validates +target_geotag+ and +probe+, delegates empirical field
+    # assembly to private {#action!}, and freezes the immutable value object.
     #
     # @param target_geotag [Mtaani::GeoTag] target coordinate value object
-    # @param probe [#pop_spatial] spatial probe service (default: {Mtaani::GeoProbe.new})
+    # @param probe [#pop_spatial, #spot_counts_within] spatial probe service
     # @raise [Mtaani::MinorError] if +target_geotag+ or +probe+ is invalid
 # **************************************
     def initialize(target_geotag, probe: Mtaani::GeoProbe.new)
@@ -66,109 +67,66 @@ module Mtaani
     end
 
 # **************************************
-    # Computes the 7-point hexagonal discrete 2D Laplacian:
-    #   (2 / (3 * h^2)) * (sum(V_k) - 6 * C)
+    # Retained empirical metric: base-10 log population mass inside X@20.
+    #
+    # @return [Float]
+# **************************************
+    def center_log_mass
+      Math.log10(@center_lens.pops[LENS_RADII_KM.size - 1] + LOG_MASS_OFFSET)
+    end
+
+# **************************************
+    # Retained empirical metric: 7-point hexagonal discrete 2D Laplacian
+    # computed across X@20 and the six J@20 log-masses.
     #
     # @return [Float]
 # **************************************
     def raw_laplacian
       scale = LAPLACIAN_NUMERATOR / (LAPLACIAN_DENOMINATOR * (HEX_SPACING_KM**2))
-      scale * (@vertex_log_masses.sum - (HEX_VERTEX_COUNT * @center_log_mass))
+      scale * (vertex_log_masses.sum - (HEX_VERTEX_COUNT * center_log_mass))
     end
 
 # **************************************
-    # Computes scale-invariant local curvature bounded within (-1.0..1.0).
+    # Retained empirical metric: scale-invariant local curvature (-1.0..1.0).
     #
     # @return [Float]
 # **************************************
     def normalized_laplacian
-      mean_vertex = @vertex_log_masses.sum / HEX_VERTEX_COUNT.to_f
-      denominator = [@center_log_mass, mean_vertex, MIN_NORM_DENOMINATOR].max
-      (mean_vertex - @center_log_mass) / denominator
+      mean_vertex = vertex_log_masses.sum / HEX_VERTEX_COUNT.to_f
+      denominator = [center_log_mass, mean_vertex, MIN_NORM_DENOMINATOR].max
+      (mean_vertex - center_log_mass) / denominator
     end
 
 # **************************************
-    # Measures the steepness of the climb toward urbanization (log-pop/km).
-    #
-    # @return [Float]
-# **************************************
-    def gradient_magnitude
-      grad_x, grad_y = @gradient_vector
-      Math.hypot(grad_x, grad_y)
-    end
-
-# **************************************
-    # Returns the compass bearing (0.0 = North, 90.0 = East) pointing in the
-    # direction of steepest population increase. Returns 0.0 when gradient
-    # magnitude is zero.
-    #
-    # @return [Float] bearing in degrees within (0.0...360.0)
-# **************************************
-    def gradient_bearing_deg
-      return 0.0 if gradient_magnitude.zero?
-
-      grad_x, grad_y = @gradient_vector
-      ((Math.atan2(grad_x, grad_y) * RAD_TO_DEG) % FULL_CIRCLE_DEG)
-    end
-
-# **************************************
-    # Measures directional anisotropy across the 6 hexagonal vertices (0.0..1.0).
+    # Retained empirical metric: directional anisotropy across the 6 J@20
+    # log-masses (0.0..1.0).
     #
     # @return [Float]
 # **************************************
     def vertex_asymmetry
-      v_max = @vertex_log_masses.max
-      v_min = @vertex_log_masses.min
+      v_logs = vertex_log_masses
+      v_max  = v_logs.max
+      v_min  = v_logs.min
       (v_max - v_min) / [v_max, MIN_NORM_DENOMINATOR].max
     end
 
 # **************************************
-    # Classifies the demographic regime into one of +POPULATION_DENSITIES+.
-    #
-    # @return [Symbol] :urban, :suburban, :urban_fringe, :rural, or :desolate
-# **************************************
-    def population_density
-      norm_lap = normalized_laplacian
-
-      return :urban        if @center_log_mass >= LOG_URBAN_THRESHOLD && norm_lap <= URBAN_LAPLACIAN_MAX
-      return :suburban     if @center_log_mass >= LOG_SUBURBAN_THRESHOLD && norm_lap.abs < FRINGE_LAPLACIAN_MIN
-      return :urban_fringe if @center_log_mass < LOG_SUBURBAN_THRESHOLD &&
-                              norm_lap >= FRINGE_LAPLACIAN_MIN &&
-                              vertex_asymmetry >= FRINGE_ASYMMETRY_MIN
-
-      envelope_log_mass = Math.log10(@pop_matrix.last + LOG_MASS_OFFSET)
-      envelope_log_mass >= LOG_RURAL_THRESHOLD ? :rural : :desolate
-    end
-
-# **************************************
-    # True when +population_density+ indicates an urban-fringe boundary or
-    # desolate terrain where physiographic landmarks should outrank settlements.
-    #
-    # @return [Boolean]
-# **************************************
-    def prefer_landmark?
-      LANDMARK_DENSITIES.include?(population_density)
-    end
-
-# **************************************
-    # Serializes core field attributes and derived diagnostic metrics into a Hash.
+    # Serializes Z-sphere envelope metrics, all 7 {Mtaani::RadarLens} objects,
+    # and retained diagnostics into a Hash.
     #
     # @return [Hash]
 # **************************************
     def to_h
       {
         target_geotag:        @target_geotag.to_h,
-        pop_matrix:           @pop_matrix,
-        center_log_mass:      @center_log_mass,
-        vertex_log_masses:    @vertex_log_masses,
+        envelope_pop:         @envelope_pop,
+        envelope_density:     @envelope_density,
+        center_lens:          serialize_lens(@center_lens),
+        hex_lenses:           @hex_lenses.map { |lens| serialize_lens(lens) },
+        center_log_mass:      center_log_mass,
         raw_laplacian:        raw_laplacian,
         normalized_laplacian: normalized_laplacian,
-        gradient_vector:      @gradient_vector,
-        gradient_magnitude:   gradient_magnitude,
-        gradient_bearing_deg: gradient_bearing_deg,
-        vertex_asymmetry:     vertex_asymmetry,
-        population_density:   population_density,
-        prefer_landmark:      prefer_landmark?
+        vertex_asymmetry:     vertex_asymmetry
       }
     end
 
@@ -186,73 +144,224 @@ module Mtaani
     end
 
 # **************************************
-    # Verifies that +probe+ implements the +pop_spatial+ service contract.
+    # Verifies that +probe+ implements +:pop_spatial+ and +:spot_counts_within+.
 # **************************************
     def validate_probe!(probe)
-      return if probe.respond_to?(:pop_spatial)
-
-      raise Mtaani::MinorError, "probe must respond to :pop_spatial (got #{probe.class})"
+      unless probe.respond_to?(:pop_spatial) && probe.respond_to?(:spot_counts_within)
+        raise Mtaani::MinorError, "probe must respond to :pop_spatial and :spot_counts_within (got #{probe.class})"
+      end
     end
 
 # **************************************
-    # Queries +probe.pop_spatial+ once and populates the core scalar field
-    # attributes around +@target_geotag+.
+    # Executes the single Z-envelope spatial query, builds raw lens profiles,
+    # batches 5 km S.* pinhole queries for @5 == 0 lenses, and freezes lenses.
 # **************************************
     def action!(probe)
-      geo_pops           = probe.pop_spatial(@target_geotag, radius_km: MAX_ENVELOPE_KM)
-      @pop_matrix        = compute_pop_matrix(geo_pops).freeze
-      @center_log_mass   = integrate_log_mass(@target_geotag, geo_pops, STENCIL_SAMPLE_RADIUS_KM)
-      vertices           = project_hex_vertices
-      @vertex_log_masses = vertices.map { |v_tag| integrate_log_mass(v_tag, geo_pops, STENCIL_SAMPLE_RADIUS_KM) }.freeze
-      @gradient_vector   = compute_gradient_vector(@vertex_log_masses).freeze
+      geo_pops          = probe.pop_spatial(@target_geotag, radius_km: MAX_ENVELOPE_KM)
+      @envelope_pop     = accumulate_pops(@target_geotag, geo_pops, [MAX_ENVELOPE_KM]).first
+      @envelope_density = areal_density(@envelope_pop, MAX_ENVELOPE_KM)
+
+      lens_specs  = build_lens_specs
+      raw_entries = lens_specs.map { |spec| evaluate_lens_raw(spec, geo_pops) }
+      spot_counts = fetch_zero_pop_spot_counts(probe, raw_entries)
+
+      lenses       = raw_entries.map { |entry| finalize_lens(entry, spot_counts) }
+      @center_lens = lenses.first
+      @hex_lenses  = lenses.drop(1).freeze
     end
 
 # **************************************
-    # Accumulates raw population totals across +RADII_KM+ around +@target_geotag+.
+    # Defines geometry metadata for X (:center) and the 6 J (:hex_0..:hex_5)
+    # lenses positioned at +HEX_SPACING_KM+ along +HEX_AZIMUTHS_DEG+.
 # **************************************
-    def compute_pop_matrix(geo_pops)
-      RADII_KM.map do |radius_km|
-        geo_pops.sum do |geo_pop|
-          @target_geotag.distance_to(geo_pop.geotag) <= radius_km ? geo_pop.population : 0
+    def build_lens_specs
+      center_spec = {
+        id:          :center,
+        azimuth_deg: nil,
+        lens_geotag: @target_geotag,
+        radii_km:    RADII_KM
+      }
+
+      cos_lat   = [Math.cos(@target_geotag.lat * DEG_TO_RAD).abs, MIN_POLAR_COS_LAT].max
+      hex_specs = HEX_AZIMUTHS_DEG.each_with_index.map do |azimuth_deg, idx|
+        az_rad = azimuth_deg * DEG_TO_RAD
+        v_lat  = @target_geotag.lat + ((HEX_SPACING_KM * Math.cos(az_rad)) / KM_PER_DEG_LAT)
+        v_lon  = @target_geotag.lon + ((HEX_SPACING_KM * Math.sin(az_rad)) / (KM_PER_DEG_LAT * cos_lat))
+
+        {
+          id:          :"hex_#{idx}",
+          azimuth_deg: azimuth_deg,
+          lens_geotag: GeoTag.new(lat: v_lat, lon: v_lon),
+          radii_km:    LENS_RADII_KM
+        }
+      end
+
+      [center_spec, *hex_specs]
+    end
+
+# **************************************
+    # Computes cumulative populations, areal densities, Z-capture ratios, and
+    # the 20 km {Mtaani::GravityArrow} relative to +spec[:lens_geotag]+.
+# **************************************
+    def evaluate_lens_raw(spec, geo_pops)
+      lens_tag  = spec[:lens_geotag]
+      radii     = spec[:radii_km]
+      pops      = accumulate_pops(lens_tag, geo_pops, radii)
+      densities = pops.zip(radii).map { |pop, r_km| areal_density(pop, r_km) }
+      z_ratios  = pops.map { |pop| @envelope_pop.zero? ? 0.0 : (pop.to_f / @envelope_pop) }
+      arrow     = build_gravity_arrow(lens_tag, geo_pops)
+
+      spec.merge(
+        pops:             pops.freeze,
+        densities:        densities.freeze,
+        z_capture_ratios: z_ratios.freeze,
+        arrow:            arrow
+      )
+    end
+
+# **************************************
+    # Queries +probe.spot_counts_within+ in one batch for every lens whose
+    # inner @5 population is zero.
+# **************************************
+    def fetch_zero_pop_spot_counts(probe, raw_entries)
+      zero_tags = raw_entries.select { |e| e[:pops].first.zero? }.map { |e| e[:lens_geotag] }
+      return {} if zero_tags.empty?
+
+      probe.spot_counts_within(zero_tags, radius_km: SPOT_PROXY_RADIUS_KM)
+    end
+
+# **************************************
+    # Builds an immutable {Mtaani::RadarLens} attaching +spot_count_5km+ when
+    # @5 population is zero (+nil+ otherwise).
+# **************************************
+    def finalize_lens(entry, spot_counts)
+      spot_count = entry[:pops].first.zero? ? spot_counts.fetch(entry[:lens_geotag], 0) : nil
+
+      RadarLens.new(
+        id:               entry[:id],
+        azimuth_deg:      entry[:azimuth_deg],
+        lens_geotag:      entry[:lens_geotag],
+        radii_km:         entry[:radii_km],
+        pops:             entry[:pops],
+        densities:        entry[:densities],
+        z_capture_ratios: entry[:z_capture_ratios],
+        spot_count_5km:   spot_count,
+        arrow:            entry[:arrow]
+      )
+    end
+
+# **************************************
+    # Sums populations within each concentric radius around +origin_tag+.
+# **************************************
+    def accumulate_pops(origin_tag, geo_pops, radii_km)
+      radii_km.map do |radius_km|
+        geo_pops.sum do |gp|
+          origin_tag.distance_to(gp.geotag) <= radius_km ? gp.population : 0
         end
       end
     end
 
 # **************************************
-    # Projects the 6 regular hexagonal stencil vertices at +HEX_SPACING_KM+
-    # around +@target_geotag+ using tangent-plane cosine-latitude scaling.
+    # Computes areal population density (persons / km^2) for a circular disk.
 # **************************************
-    def project_hex_vertices
-      cos_lat = [Math.cos(@target_geotag.lat * DEG_TO_RAD).abs, MIN_POLAR_COS_LAT].max
-
-      HEX_ANGLES_RAD.map do |theta|
-        v_lat = @target_geotag.lat + ((HEX_SPACING_KM * Math.sin(theta)) / KM_PER_DEG_LAT)
-        v_lon = @target_geotag.lon + ((HEX_SPACING_KM * Math.cos(theta)) / (KM_PER_DEG_LAT * cos_lat))
-        GeoTag.new(lat: v_lat, lon: v_lon)
-      end
+    def areal_density(pop, radius_km)
+      pop.to_f / (Math::PI * (radius_km**2))
     end
 
 # **************************************
-    # Integrates population within +sample_radius_km+ of +origin_tag+ and
-    # transforms the sum via +Math.log10(pop + 1.0)+.
+    # Identifies the highest-pull {Mtaani::GeoPop} within +STENCIL_SAMPLE_RADIUS_KM+
+    # of +lens_tag+ and constructs its {Mtaani::GravityArrow}. Returns +nil+
+    # when no populated place falls inside the 20 km disk.
 # **************************************
-    def integrate_log_mass(origin_tag, geo_pops, sample_radius_km)
-      total_pop = geo_pops.sum do |geo_pop|
-        origin_tag.distance_to(geo_pop.geotag) <= sample_radius_km ? geo_pop.population : 0
+    def build_gravity_arrow(lens_tag, geo_pops)
+      best = nil
+
+      geo_pops.each do |gp|
+        dist_km = lens_tag.distance_to(gp.geotag)
+        next if dist_km > STENCIL_SAMPLE_RADIUS_KM
+
+        pull = gp.population.to_f / ((1.0 + (dist_km / PULL_SOFTENING_KM))**PULL_DIST_EXPONENT)
+        if best.nil? || pull > best[:pull] || (pull == best[:pull] && gp.population > best[:gp].population)
+          best = { gp: gp, dist_km: dist_km, pull: pull }
+        end
       end
 
-      Math.log10(total_pop + LOG_MASS_OFFSET)
+      return nil if best.nil?
+
+      anchor = best[:gp]
+      GravityArrow.new(
+        name:          anchor.name,
+        anchor_geotag: anchor.geotag,
+        geotag_delta:  {
+          d_lat: anchor.geotag.lat - lens_tag.lat,
+          d_lon: anchor.geotag.lon - lens_tag.lon
+        }.freeze,
+        distance_km:   best[:dist_km],
+        bearing_deg:   compass_bearing(lens_tag, anchor.geotag, best[:dist_km]),
+        population:    anchor.population,
+        weight:        scale_pull_weight(best[:pull])
+      )
     end
 
 # **************************************
-    # Computes the discrete 2D first-derivative vector +[grad_x, grad_y]+
-    # across the 6 hexagonal vertex log-masses (log-pop/km).
+    # Maps gravitational pull onto integer thickness scale (1..100) via power-law curve.
 # **************************************
-    def compute_gradient_vector(vertex_log_masses)
-      denom  = GRADIENT_DENOMINATOR * HEX_SPACING_KM
-      grad_x = HEX_ANGLES_RAD.each_with_index.sum { |theta, i| vertex_log_masses[i] * Math.cos(theta) } / denom
-      grad_y = HEX_ANGLES_RAD.each_with_index.sum { |theta, i| vertex_log_masses[i] * Math.sin(theta) } / denom
-      [grad_x, grad_y]
+    def scale_pull_weight(pull)
+      ratio = (pull / PULL_REF_MAX)**PULL_WEIGHT_EXPONENT
+      (ratio * WEIGHT_SCALE_MAX).round.clamp(WEIGHT_SCALE_MIN, WEIGHT_SCALE_MAX)
+    end
+
+# **************************************
+    # Computes forward compass azimuth (0.0 = North, 90.0 = East) from +origin_tag+
+    # to +dest_tag+. Returns 0.0 when +dist_km+ is zero.
+# **************************************
+    def compass_bearing(origin_tag, dest_tag, dist_km)
+      return 0.0 if dist_km.zero?
+
+      lat1  = origin_tag.lat * DEG_TO_RAD
+      lat2  = dest_tag.lat * DEG_TO_RAD
+      d_lon = (dest_tag.lon - origin_tag.lon) * DEG_TO_RAD
+
+      y = Math.sin(d_lon) * Math.cos(lat2)
+      x = (Math.cos(lat1) * Math.sin(lat2)) - (Math.sin(lat1) * Math.cos(lat2) * Math.cos(d_lon))
+      ((Math.atan2(y, x) * RAD_TO_DEG) % FULL_CIRCLE_DEG)
+    end
+
+# **************************************
+    # Extracts @20 log10(pop + 1) across the 6 hexagonal J lenses.
+# **************************************
+    def vertex_log_masses
+      idx_20 = LENS_RADII_KM.size - 1
+      @hex_lenses.map { |lens| Math.log10(lens.pops[idx_20] + LOG_MASS_OFFSET) }
+    end
+
+# **************************************
+    # Converts a {Mtaani::RadarLens} into a plain Hash for {#to_h}.
+# **************************************
+    def serialize_lens(lens)
+      arrow_h = if lens.arrow
+                  {
+                    name:          lens.arrow.name,
+                    anchor_geotag: lens.arrow.anchor_geotag.to_h,
+                    geotag_delta:  lens.arrow.geotag_delta,
+                    distance_km:   lens.arrow.distance_km,
+                    bearing_deg:   lens.arrow.bearing_deg,
+                    population:    lens.arrow.population,
+                    weight:        lens.arrow.weight
+                  }
+                end
+
+      {
+        id:               lens.id,
+        azimuth_deg:      lens.azimuth_deg,
+        lens_geotag:      lens.lens_geotag.to_h,
+        radii_km:         lens.radii_km,
+        pops:             lens.pops,
+        densities:        lens.densities,
+        z_capture_ratios: lens.z_capture_ratios,
+        spot_count_5km:   lens.spot_count_5km,
+        arrow:            arrow_h
+      }
     end
 
 # **************************************

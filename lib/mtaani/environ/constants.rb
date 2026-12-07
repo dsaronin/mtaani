@@ -182,8 +182,10 @@ module Mtaani
       HEX_VERTEX_COUNT         = 6
       HEX_ANGLES_RAD           = (0...HEX_VERTEX_COUNT).map { |k| k * Math::PI / 3.0 }.freeze
       HEX_AZIMUTHS_DEG         = (0...HEX_VERTEX_COUNT).map { |k| k * 60.0 }.freeze
-      PULL_SOFTENING_KM        = 10.0
-      PULL_REF_MAX             = 2_000_000.0
+      PULL_SOFTENING_KM        = 4.5
+      PULL_DIST_EXPONENT       = 2.0
+      PULL_REF_MAX             = 550_000.0
+      PULL_WEIGHT_EXPONENT     = 0.48
       WEIGHT_SCALE_MIN         = 1
       WEIGHT_SCALE_MAX         = 100
       LOG_MASS_OFFSET          = 1.0
