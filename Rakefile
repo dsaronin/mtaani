@@ -226,16 +226,39 @@ RADAR_LENS_COL_WIDTHS  = [4, 18, 22, 18, 4, 22, 9, 6, 4, 3].freeze
   RADAR_KILO_SCALE       = 1_000.0
   RADAR_EMPTY_CELL       = "-"
 
-  RADAR_CALIBRATION_BENCHMARKS = [
-    { label: "369 Palm, Oakland, CA",    lat: 37.8104,  lon: -122.2564 },
-    { label: "Mikocheni B, Dar es Sal.", lat: -6.7686,  lon: 39.2536 },
+  RADAR_CALIBRATIONS_1 = [
+    { label: "369 Palm Oakland CA",    lat: 37.8104,  lon: -122.2564 },
+    { label: "Mikocheni B, Dar TZ", lat: -6.7686,  lon: 39.2536 },
     { label: "San Leandro, CA",          lat: 37.7249,  lon: -122.1561 },
-    { label: "Mount Wilson Obs., CA",    lat: 34.2243,  lon: -118.0570 },
+    { label: "Mount Wilson, CA",    lat: 34.2243,  lon: -118.0570 },
     { label: "Irente Viewpoint, TZ",     lat: -4.7917,  lon: 38.2817 },
-    { label: "Mombo, Tanzania",          lat: -4.8833,  lon: 38.2833 },
+    { label: "Mombo, TZ",          lat: -4.8833,  lon: 38.2833 },
     { label: "Twin Lakes, CA",           lat: 38.1519,  lon: -119.3447 },
-    { label: "Sand Flat Campground, CA", lat: 38.7630,  lon: -120.3272 }
+    { label: "Sand Flat CG, CA", lat: 38.7630,  lon: -120.3272 }
   ].freeze
+
+  RADAR_CALIBRATIONS_2 = [
+    { label: "HNL       ", lat: 21.2922,  lon: -157.8500  },
+    { label: "Kawela Bay", lat: 21.7064,  lon: -157.9803  },
+    { label: "TuTu Ridge", lat: 18.3350,  lon:  -64.8731  },
+    { label: "Masaki Dar", lat: -6.7419,  lon:   39.28495 },
+    { label: "Napuru w/f", lat: -3.3223,  lon:   36.7215  },
+    { label: "Arusha TZ ", lat: -3.3699,  lon:   36.6813  },
+    { label: "Zanzibar  ", lat: -6.1690,  lon:   39.1997  },
+    { label: "Misaki    ", lat: -5.1704,  lon:   34.0283  }
+  ].freeze
+
+RADAR_CALIBRATIONS_3 = [
+    { label: "bülbül    ", lat: 41.0405,  lon:   28.9796  },
+    { label: "A", lat: -6.7686,  lon: 39.2536 },
+    { label: "A", lat: 37.7249,  lon: -122.1561 },
+    { label: "A", lat: 34.2243,  lon: -118.0570 },
+    { label: "A", lat: -4.7917,  lon: 38.2817 },
+    { label: "A", lat: -4.8833,  lon: 38.2833 },
+    { label: "A", lat: 38.1519,  lon: -119.3447 },
+    { label: "A", lat: 38.7630,  lon: -120.3272 }
+  ].freeze
+
 
   desc "Render empirical 7-lens GeopopRadar tables (e.g., rake 'db:geopop_radar[34.2243,-118.0570]')"
   task :geopop_radar, [:lat, :lon] do |_t, args|
@@ -247,7 +270,7 @@ RADAR_LENS_COL_WIDTHS  = [4, 18, 22, 18, 4, 22, 9, 6, 4, 3].freeze
     end
 
     targets = if args[:lat].to_s.strip.empty? && args[:lon].to_s.strip.empty?
-                RADAR_CALIBRATION_BENCHMARKS.map do |bm|
+                RADAR_CALIBRATIONS_2.map do |bm|
                   { label: bm[:label], geotag: Mtaani::GeoTag.new_from_raw(bm[:lat], bm[:lon]) }
                 end
               else

@@ -1,0 +1,74 @@
+# ==============================================================================
+# MTAANI GeopopRadar Location Classification State-Transition Rules
+# ==============================================================================
+#
+# Input Sentence: 3-tuple (Z, J, X)
+#
+# Z Tokens (Z@60 macro population envelope, strict upper bounds):
+#   Z_NULL      : 0
+#   Z_SPARSE    : 1 .. < 50,000
+#   Z_RURAL     : 50,000 .. < 200,000
+#   Z_VILLAGE   : 200,000 .. < 700,000
+#   Z_TOWN      : 700,000 .. < 2,000,000
+#   Z_CITY      : 2,000,000 .. < 5,000,000
+#   Z_METRO     : >= 5,000,000
+#
+# J Tokens (J0..J5 horizon geometry, top-down precedence):
+#   J_NULL      : All 6 J lenses empty (Pop@20 == 0)
+#   J_SPARSE    : Populated J lenses carry negligible density (max J@20 Dens < 5 /km2)
+#   J_SHEET     : All 6 J lenses populated with sustained density (min J@20 Dens >= 200 /km2)
+#   J_LINEAR    : X and one opposite J axis dense (>= 25 /km2); 4 flanking J lenses < 0.25x
+#   J_OUTWARD   : X near empty (Pop@5 == 0, Wt <= 2) with populated J arrows pulling radially away
+#   J_EDGE_IN   : 1-3 empty/light J lenses opposite heavy J lenses; X dense inside heavy pull
+#   J_EDGE_OUT  : 1-3 adjacent heavy J lenses (>= 25 /km2) opposite light/empty J; X light/empty
+#   J_CENTRAL   : X holds primary local mass; surrounding J lenses empty or < 0.4x X@20 Dens
+#
+# X Tokens (X@5..20 radial profile + S@5 RADAR_SPOT_CODES pinhole, top-down precedence):
+#   S_POS / S_NEG : S@5 >= 5 vs. S@5 < 5 (filtered to RADAR_SPOT_CODES)
+#   X_EMPTY       : Pop@5 == 0, Pop@10 == 0, and S_NEG
+#   X_FRINGE      : Pop@5 == 0 and sharp step-jump at @10 (X@10 Z-Cap% >= 50% or Dens@10 >= 500 /km2)
+#   X_POINT_CORE  : Dens@5 >= 500 /km2 and Dens@5 > 2.5 * Dens@20
+#   X_SHEET_CORE  : (Dens@5 >= 100 /km2 and Dens@5 <= 2.5 * Dens@20) OR (Pop@5 == 0 and S_POS)
+#   X_SPARSE      : 0 < Dens@5 < 100 /km2, X@10 Z-Cap% < 50%, and S_NEG
+#
+# Syntax:
+#   *   = Wildcard (matches any token in that column)
+#   a,b = Set membership (matches token a OR token b)
+#   -   = Non-terminal intermediate transition (no LANDMARK/RADIUS emitted yet)
+#
+# FROM           | Z                         | J                         | X                                   | TO                     | LANDMARK | RADIUS
+# ---------------+---------------------------+---------------------------+-------------------------------------+------------------------+----------+-------
+START            | Z_NULL                    | *                         | *                                   | END:DESOLATE           | true     | 50
+START            | Z_SPARSE                  | *                         | *                                   | SPARSE                 | -        | -
+START            | Z_RURAL,Z_VILLAGE         | *                         | *                                   | RURAL_DISTRICT         | -        | -
+START            | Z_TOWN,Z_CITY,Z_METRO     | *                         | *                                   | URBAN_BASIN            | -        | -
+
+SPARSE           | *                         | J_NULL,J_SPARSE           | X_POINT_CORE,X_SHEET_CORE           | END:SMALL_ISLAND       | true     | 20
+SPARSE           | *                         | *                         | X_POINT_CORE,X_SHEET_CORE           | END:REMOTE_SETTLEMENT  | true     | 20
+SPARSE           | *                         | *                         | X_FRINGE                            | END:REMOTE_FRINGE      | true     | 10
+SPARSE           | *                         | *                         | X_EMPTY,X_SPARSE                    | END:WILDERNESS         | true     | 50
+
+RURAL_DISTRICT   | *                         | J_SHEET                   | *                                   | END:SUBURBAN_EXPANSE   | false    | 10
+RURAL_DISTRICT   | *                         | J_LINEAR                  | X_POINT_CORE,X_SHEET_CORE           | END:CORRIDOR_TOWN      | false    | 10
+RURAL_DISTRICT   | *                         | J_LINEAR                  | X_EMPTY,X_SPARSE,X_FRINGE           | END:RURAL_CORRIDOR     | true     | 20
+RURAL_DISTRICT   | *                         | J_OUTWARD                 | *                                   | END:RURAL_DIVIDE       | true     | 20
+RURAL_DISTRICT   | *                         | J_EDGE_OUT                | *                                   | END:RURAL_ESCARPMENT   | true     | 20
+RURAL_DISTRICT   | *                         | J_EDGE_IN,J_CENTRAL       | X_FRINGE                            | END:TOWN_FRINGE        | true     | 10
+RURAL_DISTRICT   | *                         | J_EDGE_IN,J_CENTRAL       | X_POINT_CORE,X_SHEET_CORE           | END:REGIONAL_HUB       | false    | 5
+RURAL_DISTRICT   | *                         | *                         | *                                   | END:RURAL_OUTLIER      | true     | 20
+
+URBAN_BASIN      | *                         | J_SHEET                   | *                                   | END:URBAN_SHEET        | false    | 5
+URBAN_BASIN      | *                         | J_LINEAR                  | X_POINT_CORE,X_SHEET_CORE,X_FRINGE  | END:URBAN_CORRIDOR     | false    | 5
+URBAN_BASIN      | *                         | J_LINEAR                  | X_EMPTY,X_SPARSE                    | END:CORRIDOR_OUTLIER   | true     | 20
+URBAN_BASIN      | *                         | J_OUTWARD                 | *                                   | END:METRO_DIVIDE       | true     | 20
+URBAN_BASIN      | *                         | J_EDGE_OUT                | *                                   | END:METRO_ESCARPMENT   | true     | 20
+URBAN_BASIN      | *                         | J_EDGE_IN,J_CENTRAL       | X_FRINGE                            | END:METRO_FRINGE       | false    | 10
+URBAN_BASIN      | *                         | J_EDGE_IN                 | X_POINT_CORE,X_SHEET_CORE           | CONFINED_CORE          | -        | -
+URBAN_BASIN      | *                         | J_CENTRAL                 | X_POINT_CORE,X_SHEET_CORE           | CENTRAL_CORE           | -        | -
+URBAN_BASIN      | *                         | *                         | *                                   | END:BASIN_OUTLIER      | true     | 20
+
+CONFINED_CORE    | Z_METRO,Z_CITY            | *                         | *                                   | END:COASTAL_METRO      | false    | 5
+CONFINED_CORE    | Z_TOWN                    | *                         | *                                   | END:REGIONAL_HUB       | false    | 5
+
+CENTRAL_CORE     | Z_METRO,Z_CITY            | *                         | *                                   | END:METRO_CORE         | false    | 5
+CENTRAL_CORE     | Z_TOWN                    | *                         | *                                   | END:REGIONAL_HUB       | false    | 5
