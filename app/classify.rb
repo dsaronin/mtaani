@@ -18,6 +18,8 @@ module Mtaani
 # **************************************
     CLASSIFICATION_RULES_PATH = Environ::Constants::CLASSIFICATION_RULES_PATH
     GEO_TOKENS                = Environ::Constants::GEO_TOKENS
+    POPULATION_CLASSES        = Environ::Constants::POPULATION_CLASSES
+    GEOMETRY_CLASSES          = Environ::Constants::GEOMETRY_CLASSES
     Z_POP_BOUNDS              = Environ::Constants::Z_POP_BOUNDS
     LEXER_THRESHOLDS          = Environ::Constants::RADAR_LEXER_THRESHOLDS
     HEX_VERTEX_COUNT          = Environ::Constants::HEX_VERTEX_COUNT
@@ -25,12 +27,12 @@ module Mtaani
     PERCENT_SCALE             = Environ::Constants::PERCENT_SCALE
 
     GUARD_KEYS            = %i[z_tier j_horizon x_profile].freeze
-    RULE_COLUMN_COUNT     = 7
+    RULE_COLUMN_COUNT     = 9
     WILDCARD_TOKEN        = "*"
     TOKEN_SEPARATOR       = ","
     COLUMN_SEPARATOR      = "|"
     COMMENT_PATTERN       = /#.*/
-    END_STATE_PREFIX      = "END:"
+    TERMINAL_STATE_NAME   = "END"
     NON_TERMINAL_CELL     = "-"
     BOOLEAN_LITERALS      = %w[true false].freeze
     TRUE_LITERAL          = "true"
@@ -93,7 +95,7 @@ module Mtaani
 # **************************************
       # Exhaustively traverses +rule_table+ across the full Cartesian product of
       # +GEO_TOKENS+ (+z_tier x j_horizon x x_profile+) to confirm every possible
-      # token combination reaches a valid +END:+ state from +:start+ without dead
+      # token combination reaches a valid +END+ state from +:start+ without dead
       # ends or cycles.
       #
       # @param rule_table [Array<Mtaani::StateTransitionRule>] compiled rule table
@@ -149,6 +151,36 @@ module Mtaani
       end
 
 # **************************************
+      # Classifies a {Mtaani::GeoTag} or precomputed {Mtaani::GeopopRadar}
+      # through the compiled FSM transition table and emits an immutable
+      # {Mtaani::RadarSolution}. Attaches +center_lens.arrow+ only when
+      # +is_urban+ is +true+.
+      #
+      # @param target [Mtaani::GeoTag, Mtaani::GeopopRadar] coordinate or radar readout
+      # @param probe [#pop_spatial, #spot_counts_within] spatial probe (used when +target+ is a GeoTag)
+      # @param rule_table [Array<Mtaani::StateTransitionRule>] compiled FSM rules
+      # @return [Mtaani::RadarSolution]
+      # @raise [Mtaani::MinorError] if +target+ is neither a {Mtaani::GeoTag} nor a {Mtaani::GeopopRadar}
+# **************************************
+      def geo_classify(target, probe: Mtaani::GeoProbe.new, rule_table: rules)
+        radar = resolve_radar(target, probe)
+        tokens = lex_radar(radar)
+        terminal_rule, path = traverse_tokens(tokens, rule_table)
+        pop_class = resolve_population_class(terminal_rule, radar)
+        arrow = terminal_rule.is_urban ? radar.center_lens.arrow : nil
+
+        RadarSolution.new(
+          population_class:       pop_class,
+          geometry_class:         terminal_rule.geometry_class,
+          is_urban:               terminal_rule.is_urban,
+          feature_capture_radius: terminal_rule.feature_capture_radius,
+          gravity_arrow:          arrow,
+          radar_lex_tokens:       tokens,
+          transition_path:        path
+        ).freeze
+      end
+
+# **************************************
       # Distills a {Mtaani::GeopopRadar} reading into an immutable 3-tuple
       # {Mtaani::RadarLexTokens} (+z_tier+, +j_horizon+, +x_profile+).
       #
@@ -171,6 +203,36 @@ module Mtaani
       private
 
 # **************************************
+      # Accepts an existing {Mtaani::GeopopRadar} or constructs one from a
+      # {Mtaani::GeoTag} using +probe+.
+# **************************************
+      def resolve_radar(target, probe)
+        return target if target.is_a?(Mtaani::GeopopRadar)
+        return Mtaani::GeopopRadar.new(target, probe: probe) if target.is_a?(Mtaani::GeoTag)
+
+        raise Mtaani::MinorError, "target must be a Mtaani::GeoTag or Mtaani::GeopopRadar (got #{target.class})"
+      end
+
+# **************************************
+      # Refines urban macro-basin scale (:town, :city, :metro) to :village when
+      # the local 10 km settlement peephole holds 5,000..<100,000 residents
+      # embedded inside a larger corridor or fringe (e.g., Orinda, Springfield).
+# **************************************
+      def resolve_population_class(terminal_rule, radar)
+        base = terminal_rule.population_class
+        return base unless terminal_rule.is_urban
+        return base unless %i[town city metro].include?(base)
+
+        local_pop10 = radar.center_lens.pops[IDX_10KM]
+        min_village = LEXER_THRESHOLDS[:x_village_min_pop]
+        max_village = Z_POP_BOUNDS.fetch(:z_rural).end
+        return :village if local_pop10 >= min_village && local_pop10 < max_village &&
+                           %i[corridor fringe].include?(terminal_rule.geometry_class)
+
+        base
+      end
+
+# **************************************
       # Maps 60 km macro envelope population onto +GEO_TOKENS[:z_tier]+ using
       # strict upper bounds in +Z_POP_BOUNDS+.
 # **************************************
@@ -185,22 +247,45 @@ module Mtaani
 # **************************************
       # Maps the 6 hexagonal J lenses (@20) and center X lens onto
       # +GEO_TOKENS[:j_horizon]+ in strict top-down precedence:
-      # +j_null > j_sparse > j_sheet > j_linear > j_outward > j_edge_in > j_edge_out > j_central+.
+      # +j_null > j_sparse > j_linear > j_sheet > j_outward > j_edge_in > j_edge_out > j_central+.
 # **************************************
       def classify_j(hex_lenses, center_lens)
         j_pops_20 = hex_lenses.map { |lens| lens.pops[IDX_20KM] }
         return :j_null if j_pops_20.all?(&:zero?)
 
         j_dens_20 = hex_lenses.map { |lens| lens.densities[IDX_20KM] }
-        return :j_sparse if j_dens_20.max < LEXER_THRESHOLDS[:j_sparse_max_dens20]
-        return :j_sheet  if j_dens_20.min >= LEXER_THRESHOLDS[:j_sheet_min_dens20]
-        return :j_linear if j_linear?(j_dens_20, center_lens)
+        return :j_sparse  if j_dens_20.max < LEXER_THRESHOLDS[:j_sparse_max_dens20]
+        return :j_linear  if j_linear?(j_dens_20, center_lens)
+        return :j_sheet   if j_expanse?(j_pops_20, j_dens_20, center_lens)
         return :j_outward if j_outward?(hex_lenses, center_lens)
 
-        edge_token = classify_j_edge(j_dens_20, center_lens)
+        edge_token = classify_j_edge(j_pops_20, j_dens_20, center_lens)
         return edge_token if edge_token
 
         :j_central
+      end
+
+# **************************************
+      # True when all 6 J@20 lenses are non-empty and the 7-lens ensemble
+      # (X@20 + J0..J5@20) exhibits holistic density uniformity within
+      # +/- j_expanse_band_tolerance of the ensemble mean across at least
+      # j_expanse_min_matching_lenses lenses.
+# **************************************
+      def j_expanse?(j_pops_20, j_dens_20, center_lens)
+        return false if j_pops_20.any?(&:zero?)
+
+        x_dens_20 = center_lens.densities[IDX_20KM]
+        ensemble  = [x_dens_20, *j_dens_20]
+        mean_dens = ensemble.sum / ensemble.size.to_f
+        return false if mean_dens < LEXER_THRESHOLDS[:j_expanse_min_mean_dens20]
+
+        tol       = LEXER_THRESHOLDS[:j_expanse_band_tolerance]
+        low_band  = mean_dens * (1.0 - tol)
+        high_band = mean_dens * (1.0 + tol)
+        return false unless x_dens_20.between?(low_band, high_band)
+
+        matching = ensemble.count { |d| d.between?(low_band, high_band) }
+        matching >= LEXER_THRESHOLDS[:j_expanse_min_matching_lenses]
       end
 
 # **************************************
@@ -245,34 +330,40 @@ module Mtaani
       end
 
 # **************************************
-      # Evaluates J_EDGE_IN (1..3 light/empty J lenses opposite 3..5 contiguous
-      # heavy J lenses, with X dense inside the pull) vs J_EDGE_OUT (1..3
-      # contiguous heavy J lenses opposite light/empty J, with X light/empty).
+      # Evaluates J_EDGE_IN (3..4 contiguous empty J spheres opposite dense
+      # populated sectors with X inside the pull) vs J_EDGE_OUT (1..3
+      # contiguous heavy J lenses opposite light/empty J with X light/empty).
       # Returns :j_edge_in, :j_edge_out, or nil.
 # **************************************
-      def classify_j_edge(j_dens_20, center_lens)
-        min_dense  = LEXER_THRESHOLDS[:j_edge_min_dens20]
-        heavy_mask = j_dens_20.map { |d| d >= min_dense }
-        heavy_cnt  = heavy_mask.count(true)
-        light_cnt  = HEX_VERTEX_COUNT - heavy_cnt
-
-        return nil unless contiguous_ring_mask?(heavy_mask)
+      def classify_j_edge(j_pops_20, j_dens_20, center_lens)
+        empty_mask = j_pops_20.map(&:zero?)
+        empty_cnt  = empty_mask.count(true)
 
         x_dens_20 = center_lens.densities[IDX_20KM]
         x_weight  = center_lens.arrow ? center_lens.arrow.weight : 0
         x_in_pull = x_dens_20 >= LEXER_THRESHOLDS[:j_edge_in_min_x_dens20] ||
                     x_weight >= LEXER_THRESHOLDS[:j_edge_in_min_x_wt]
 
-        if x_in_pull && light_cnt.between?(MIN_EDGE_SECTOR_CNT, MAX_EDGE_SECTOR_CNT)
-          :j_edge_in
-        elsif !x_in_pull && heavy_cnt.between?(MIN_EDGE_SECTOR_CNT, MAX_EDGE_SECTOR_CNT)
-          :j_edge_out
+        if x_in_pull &&
+           empty_cnt.between?(LEXER_THRESHOLDS[:j_coastal_min_empty_sectors], LEXER_THRESHOLDS[:j_coastal_max_empty_sectors]) &&
+           contiguous_ring_mask?(empty_mask)
+          return :j_edge_in
         end
+
+        min_dense  = LEXER_THRESHOLDS[:j_edge_min_dens20]
+        heavy_mask = j_dens_20.map { |d| d >= min_dense }
+        heavy_cnt  = heavy_mask.count(true)
+
+        return :j_edge_out if !x_in_pull &&
+                              contiguous_ring_mask?(heavy_mask) &&
+                              heavy_cnt.between?(MIN_EDGE_SECTOR_CNT, MAX_EDGE_SECTOR_CNT)
+
+        nil
       end
 
 # **************************************
       # True when all +true+ entries in a circular 6-element boolean ring form a
-      # single contiguous arc (at most one false -> true transition around the ring).
+      # single contiguous arc (exactly one false -> true transition around the ring).
 # **************************************
       def contiguous_ring_mask?(mask)
         transitions = 0
@@ -302,6 +393,7 @@ module Mtaani
         dens_5, dens_10, dens_20  = center_lens.densities
         z_cap_10_pct              = center_lens.z_capture_ratios[IDX_10KM] * PERCENT_SCALE
         s_pos                     = pop_5.zero? && center_lens.spot_count_5km.to_i >= LEXER_THRESHOLDS[:s5_pos_min_count]
+        has_village_mass          = pop_10 >= LEXER_THRESHOLDS[:x_village_min_pop]
 
         if pop_5.zero? && pop_10.zero? && !s_pos
           :x_empty
@@ -312,7 +404,7 @@ module Mtaani
         elsif dens_5 >= LEXER_THRESHOLDS[:x_point_min_dens5] &&
               dens_5 > (LEXER_THRESHOLDS[:x_point_taper_ratio] * dens_20)
           :x_point_core
-        elsif (dens_5 >= LEXER_THRESHOLDS[:x_sheet_min_dens5] &&
+        elsif (has_village_mass && dens_5 >= LEXER_THRESHOLDS[:x_sheet_min_dens5] &&
                dens_5 <= (LEXER_THRESHOLDS[:x_point_taper_ratio] * dens_20)) || s_pos
           :x_sheet_core
         else
@@ -329,26 +421,30 @@ module Mtaani
           raise Mtaani::MajorError, "Rule line #{line_no}: expected #{RULE_COLUMN_COUNT} columns, got #{cols.size}"
         end
 
-        from_s, z_s, j_s, x_s, to_s, urban_s, radius_s = cols
+        from_s, z_s, j_s, x_s, to_s, pop_s, geom_s, urban_s, radius_s = cols
         raise Mtaani::MajorError, "Rule line #{line_no}: FROM state must not be blank" if from_s.empty?
         raise Mtaani::MajorError, "Rule line #{line_no}: TO state must not be blank" if to_s.empty?
 
         guards   = build_guards([z_s, j_s, x_s], line_no)
-        terminal = to_s.start_with?(END_STATE_PREFIX)
+        terminal = (to_s == TERMINAL_STATE_NAME)
 
         if terminal
-          is_urban, radius = parse_terminal_fields(to_s, urban_s, radius_s, line_no)
+          pop_class, geom_class, is_urban, radius = parse_terminal_fields(pop_s, geom_s, urban_s, radius_s, line_no)
         else
-          validate_non_terminal_fields!(urban_s, radius_s, line_no)
-          is_urban = nil
-          radius   = nil
+          validate_non_terminal_fields!([pop_s, geom_s, urban_s, radius_s], line_no)
+          pop_class  = nil
+          geom_class = nil
+          is_urban   = nil
+          radius     = nil
         end
 
         StateTransitionRule.new(
           from:                   from_s.downcase.to_sym,
           guards:                 guards.freeze,
-          to:                     to_s.delete_prefix(END_STATE_PREFIX).downcase.to_sym,
+          to:                     to_s.downcase.to_sym,
           terminal:               terminal,
+          population_class:       pop_class,
+          geometry_class:         geom_class,
           is_urban:               is_urban,
           feature_capture_radius: radius
         ).freeze
@@ -375,11 +471,20 @@ module Mtaani
       end
 
 # **************************************
-      # Parses and validates +IS_URBAN+ and +RADIUS+ on terminal (+END:+) rows.
+      # Parses and validates +POP_CLASS+, +GEOM_CLASS+, +IS_URBAN+, and +RADIUS+
+      # on terminal (+END+) rows.
 # **************************************
-      def parse_terminal_fields(to_s, urban_s, radius_s, line_no)
-        target_name = to_s.delete_prefix(END_STATE_PREFIX).strip
-        raise Mtaani::MajorError, "Rule line #{line_no}: END: target name must not be blank" if target_name.empty?
+      def parse_terminal_fields(pop_s, geom_s, urban_s, radius_s, line_no)
+        pop_sym  = pop_s.downcase.to_sym
+        geom_sym = geom_s.downcase.to_sym
+
+        unless POPULATION_CLASSES.include?(pop_sym)
+          raise Mtaani::MajorError, "Rule line #{line_no}: invalid POP_CLASS #{pop_s.inspect}"
+        end
+
+        unless GEOMETRY_CLASSES.include?(geom_sym)
+          raise Mtaani::MajorError, "Rule line #{line_no}: invalid GEOM_CLASS #{geom_s.inspect}"
+        end
 
         unless BOOLEAN_LITERALS.include?(urban_s)
           raise Mtaani::MajorError, "Rule line #{line_no}: END state requires true/false IS_URBAN (got #{urban_s.inspect})"
@@ -390,16 +495,16 @@ module Mtaani
           raise Mtaani::MajorError, "Rule line #{line_no}: END state requires positive integer RADIUS (got #{radius_s.inspect})"
         end
 
-        [urban_s == TRUE_LITERAL, radius]
+        [pop_sym, geom_sym, urban_s == TRUE_LITERAL, radius]
       end
 
 # **************************************
-      # Validates that non-terminal rows use '-' placeholders for +IS_URBAN+ and +RADIUS+.
+      # Validates that non-terminal rows use '-' placeholders for terminal columns.
 # **************************************
-      def validate_non_terminal_fields!(urban_s, radius_s, line_no)
-        unless urban_s == NON_TERMINAL_CELL && radius_s == NON_TERMINAL_CELL
+      def validate_non_terminal_fields!(cells, line_no)
+        unless cells.all? { |cell| cell == NON_TERMINAL_CELL }
           raise Mtaani::MajorError,
-                "Rule line #{line_no}: non-terminal state must use '#{NON_TERMINAL_CELL}' for IS_URBAN and RADIUS"
+                "Rule line #{line_no}: non-terminal state must use '#{NON_TERMINAL_CELL}' for POP_CLASS, GEOM_CLASS, IS_URBAN, and RADIUS"
         end
       end
 

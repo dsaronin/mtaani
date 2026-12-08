@@ -10,6 +10,8 @@ module Mtaani
     :guards,
     :to,
     :terminal,
+    :population_class,
+    :geometry_class,
     :is_urban,
     :feature_capture_radius
   )

@@ -324,6 +324,88 @@ RADAR_CALIBRATIONS_3 = [
         )
       end
     end
+rescue Mtaani::MtaaniError => e
+    abort e.message
+  end
+
+  CLASSIFY_CALIBRATIONS = [
+    *RADAR_CALIBRATIONS_1,
+    *RADAR_CALIBRATIONS_2,
+    { label: "Avalon Catalina, CA",  lat: 33.3428,  lon: -118.3282 },
+    { label: "Lone Pine, CA",        lat: 36.6060,  lon: -118.0629 },
+    { label: "Donner Pass, CA",      lat: 39.3177,  lon: -120.3266 },
+    { label: "Altamont Pass, CA",    lat: 37.7438,  lon: -121.6533 },
+    { label: "Pollock Pines, CA",    lat: 38.7613,  lon: -120.5866 },
+    { label: "Orinda, CA",           lat: 37.8771,  lon: -122.1797 },
+    { label: "Eureka, CA",           lat: 40.8021,  lon: -124.1637 },
+    { label: "Springfield, OR",      lat: 44.0462,  lon: -123.0220 },
+    { label: "Lushoto, TZ",          lat: -4.7833,  lon:   38.2833 },
+    { label: "Mbezi Beach, Dar TZ",  lat: -6.7064,  lon:   39.2225 },
+    { label: "Downtown LA, CA",      lat: 34.0522,  lon: -118.2437 },
+    { label: "Shinjuku, Tokyo JP",   lat: 35.6938,  lon:  139.7034 }
+  ].freeze
+
+  CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 36, 26, 36].freeze
+  CLASSIFY_HEADERS    = [
+    "Site",
+    "(Pop, Geom) Tuple",
+    "Urban",
+    "Radius",
+    "(Z, J, X) Tokens",
+    "Gravity Arrow",
+    "FSM Path"
+  ].freeze
+  CLASSIFY_ALIGNMENTS = %i[left left left right left left left].freeze
+  CLASSIFY_PATH_SEP   = " -> "
+
+  desc "Classify location tuple via GeopopRadar + FSM (e.g., rake 'db:classify[37.8104,-122.2564]')"
+  task :classify, [:lat, :lon] do |_t, args|
+    require_relative "config/boot"
+    require_relative "app/classify"
+
+    targets = if args[:lat].to_s.strip.empty? && args[:lon].to_s.strip.empty?
+                CLASSIFY_CALIBRATIONS.map do |bm|
+                  { label: bm[:label].strip, geotag: Mtaani::GeoTag.new_from_raw(bm[:lat], bm[:lon]) }
+                end
+              else
+                tag = Mtaani::GeoTag.new_from_raw(args[:lat], args[:lon])
+                [{ label: tag.to_s, geotag: tag }]
+              end
+
+    row_fmt = CLASSIFY_COL_WIDTHS.zip(CLASSIFY_ALIGNMENTS).map do |width, align|
+      align == :left ? "%-#{width}s" : "%#{width}s"
+    end.join(" | ").then { |inner| "| #{inner} |" }
+
+    sep_line = CLASSIFY_COL_WIDTHS.map { |width| "-" * width }.join("-|-").then { |inner| "|-#{inner}-|" }
+    probe    = Mtaani::GeoProbe.new
+
+    puts format(row_fmt, *CLASSIFY_HEADERS)
+    puts sep_line
+
+    targets.each do |entry|
+      sol     = Mtaani::Classify.geo_classify(entry[:geotag], probe: probe)
+      tuple_s = "(#{sol.population_class}, #{sol.geometry_class})"
+      tokens  = sol.radar_lex_tokens
+      tok_s   = "(#{tokens.z_tier}, #{tokens.j_horizon}, #{tokens.x_profile})"
+      arrow   = sol.gravity_arrow
+      arr_s   = if arrow
+                  "#{arrow.name} (#{format('%.1f', arrow.distance_km)}km #{format('%.0f', arrow.bearing_deg)}d)"
+                else
+                  RADAR_EMPTY_CELL
+                end
+      path_s  = sol.transition_path.join(CLASSIFY_PATH_SEP)
+
+      puts format(
+        row_fmt,
+        entry[:label].to_s[0, CLASSIFY_COL_WIDTHS[0]],
+        tuple_s[0, CLASSIFY_COL_WIDTHS[1]],
+        sol.is_urban.to_s,
+        "#{sol.feature_capture_radius} km",
+        tok_s[0, CLASSIFY_COL_WIDTHS[4]],
+        arr_s[0, CLASSIFY_COL_WIDTHS[5]],
+        path_s[0, CLASSIFY_COL_WIDTHS[6]]
+      )
+    end
   rescue Mtaani::MtaaniError => e
     abort e.message
   end

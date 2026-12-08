@@ -204,37 +204,74 @@ module Mtaani
         RET RSTN STDM THTR UNIV USGE
       ].freeze
 
+POPULATION_CLASSES = %i[
+        desolate
+        remote
+        rural
+        village
+        town
+        city
+        metro
+      ].freeze
+
+      GEOMETRY_CLASSES = %i[
+        core
+        coastal
+        expanse
+        corridor
+        fringe
+        wall
+        saddle
+        island
+        wilderness
+        desolate
+      ].freeze
+
       Z_POP_BOUNDS = {
-        z_null:    0..0,
-        z_sparse:  1...50_000,
-        z_rural:   50_000...200_000,
-        z_village: 200_000...700_000,
-        z_town:    700_000...2_000_000,
-        z_city:    2_000_000...5_000_000
+        z_null:   0..0,
+        z_sparse: 1...50_000,
+        z_rural:  50_000...100_000,
+        z_town:   100_000...1_000_000,
+        z_city:   1_000_000...5_000_000
       }.freeze
 
       GEO_TOKENS = {
-        z_tier:    %i[z_null z_sparse z_rural z_village z_town z_city z_metro].freeze,
+        z_tier:    %i[z_null z_sparse z_rural z_town z_city z_metro].freeze,
         j_horizon: %i[j_null j_sparse j_sheet j_linear j_outward j_edge_in j_edge_out j_central].freeze,
         x_profile: %i[x_empty x_fringe x_point_core x_sheet_core x_sparse].freeze
       }.freeze
 
       RADAR_LEXER_THRESHOLDS = {
-        s5_pos_min_count:       5,
-        j_sparse_max_dens20:    5.0,
-        j_sheet_min_dens20:     200.0,
-        j_linear_min_dens20:    25.0,
-        j_linear_flank_ratio:   0.25,
-        j_outward_max_x_wt:     2,
-        j_edge_min_dens20:      25.0,
-        j_edge_in_min_x_dens20: 100.0,
-        j_edge_in_min_x_wt:     20,
-        j_central_max_j_ratio:  0.40,
-        x_fringe_min_z_cap_pct: 50.0,
-        x_fringe_min_dens10:    500.0,
-        x_point_min_dens5:      500.0,
-        x_point_taper_ratio:    2.5,
-        x_sheet_min_dens5:      100.0
+        s5_pos_min_count:              5,
+        j_sparse_max_dens20:           5.0,
+        j_wilderness_max_dens20:       50.0,
+        j_expanse_min_mean_dens20:     25.0,
+        j_expanse_band_tolerance:      0.50,
+        j_expanse_min_matching_lenses: 6,
+        j_linear_min_dens20:           25.0,
+        j_linear_flank_ratio:          0.25,
+        j_inner_corridor_min_dens5:    250.0,
+        j_inner_corridor_flank_ratio:  0.15,
+        j_outward_max_x_wt:            2,
+        j_saddle_min_dens20:           25.0,
+        j_edge_min_dens20:             25.0,
+        j_coastal_min_empty_sectors:   3,
+        j_coastal_max_empty_sectors:   4,
+        j_island_min_empty_sectors:    5,
+        j_edge_in_min_x_dens20:        60.0,
+        j_edge_in_min_x_wt:            15,
+        j_central_max_j_ratio:         0.40,
+        x_village_min_pop:             5_000,
+        x_village_corridor_max_pop5:   50_000,
+        x_rural_corridor_max_pop10:    25_000,
+        x_expanse_city_max_pop10:      1_000_000,
+        x_rim_offset_min_km:           0.8,
+        x_sparse_coastal_offset_km:    3.0,
+        x_fringe_min_z_cap_pct:        50.0,
+        x_fringe_min_dens10:           500.0,
+        x_point_min_dens5:             500.0,
+        x_point_taper_ratio:           2.5,
+        x_sheet_min_dens5:             60.0
       }.freeze
 
     end  # module

@@ -1,36 +1,64 @@
-# FROM           | Z                         | J                         | X                                   | TO                     | IS_URBAN | RADIUS
-# ---------------+---------------------------+---------------------------+-------------------------------------+------------------------+----------+-------
-START            | Z_NULL                    | *                         | *                                   | END:DESOLATE           | false    | 50
-START            | Z_SPARSE                  | *                         | *                                   | SPARSE                 | -        | -
-START            | Z_RURAL,Z_VILLAGE         | *                         | *                                   | RURAL_DISTRICT         | -        | -
-START            | Z_TOWN,Z_CITY,Z_METRO     | *                         | *                                   | URBAN_BASIN            | -        | -
+# FROM           | Z                         | J                         | X                                   | TO               | POP_CLASS | GEOM_CLASS | IS_URBAN | RADIUS
+# ---------------+---------------------------+---------------------------+-------------------------------------+------------------+-----------+------------+----------+-------
+START            | Z_NULL                    | *                         | *                                   | END              | desolate  | desolate   | false    | 50
+START            | Z_SPARSE                  | *                         | *                                   | SPARSE           | -         | -          | -        | -
+START            | Z_RURAL                   | *                         | *                                   | RURAL_DISTRICT   | -         | -          | -        | -
+START            | Z_TOWN,Z_CITY,Z_METRO     | *                         | *                                   | URBAN_BASIN      | -         | -          | -        | -
 
-SPARSE           | *                         | J_NULL,J_SPARSE           | X_POINT_CORE,X_SHEET_CORE           | END:SMALL_ISLAND       | false    | 20
-SPARSE           | *                         | *                         | X_POINT_CORE,X_SHEET_CORE           | END:REMOTE_SETTLEMENT  | false    | 20
-SPARSE           | *                         | *                         | X_FRINGE                            | END:REMOTE_FRINGE      | false    | 10
-SPARSE           | *                         | *                         | X_EMPTY,X_SPARSE                    | END:WILDERNESS         | false    | 50
+# --- SPARSE MACRO ENVELOPE (Z@60 < 50k) ---
+SPARSE           | *                         | J_EDGE_IN                 | X_POINT_CORE,X_SHEET_CORE           | END              | rural     | coastal    | false    | 20
+SPARSE           | *                         | J_NULL,J_SPARSE           | X_POINT_CORE,X_SHEET_CORE           | END              | rural     | island     | false    | 20
+SPARSE           | *                         | *                         | X_POINT_CORE,X_SHEET_CORE           | END              | remote    | core       | false    | 20
+SPARSE           | *                         | J_OUTWARD                 | *                                   | END              | remote    | saddle     | false    | 20
+SPARSE           | *                         | *                         | X_FRINGE                            | END              | remote    | fringe     | false    | 10
+SPARSE           | *                         | *                         | X_EMPTY,X_SPARSE                    | END              | remote    | wilderness | false    | 50
 
-RURAL_DISTRICT   | *                         | J_SHEET                   | *                                   | END:SUBURBAN_EXPANSE   | true     | 10
-RURAL_DISTRICT   | *                         | J_LINEAR                  | X_POINT_CORE,X_SHEET_CORE           | END:CORRIDOR_TOWN      | true     | 10
-RURAL_DISTRICT   | *                         | J_LINEAR                  | X_EMPTY,X_SPARSE,X_FRINGE           | END:RURAL_CORRIDOR     | false    | 20
-RURAL_DISTRICT   | *                         | J_OUTWARD                 | *                                   | END:RURAL_DIVIDE       | false    | 20
-RURAL_DISTRICT   | *                         | J_EDGE_OUT                | *                                   | END:RURAL_ESCARPMENT   | false    | 20
-RURAL_DISTRICT   | *                         | J_EDGE_IN,J_CENTRAL       | X_FRINGE                            | END:TOWN_FRINGE        | false    | 10
-RURAL_DISTRICT   | *                         | J_EDGE_IN,J_CENTRAL       | X_POINT_CORE,X_SHEET_CORE           | END:REGIONAL_HUB       | true     | 5
-RURAL_DISTRICT   | *                         | *                         | *                                   | END:RURAL_OUTLIER      | false    | 20
+# --- RURAL MACRO ENVELOPE (50k <= Z@60 < 100k) ---
+RURAL_DISTRICT   | *                         | J_LINEAR                  | X_POINT_CORE,X_SHEET_CORE           | END              | village   | corridor   | true     | 10
+RURAL_DISTRICT   | *                         | J_LINEAR                  | X_EMPTY,X_SPARSE,X_FRINGE           | END              | rural     | corridor   | false    | 20
+RURAL_DISTRICT   | *                         | J_SHEET                   | X_POINT_CORE,X_SHEET_CORE           | END              | village   | expanse    | true     | 10
+RURAL_DISTRICT   | *                         | J_SHEET                   | *                                   | END              | rural     | expanse    | false    | 10
+RURAL_DISTRICT   | *                         | J_OUTWARD                 | *                                   | END              | rural     | saddle     | false    | 20
+RURAL_DISTRICT   | *                         | J_EDGE_OUT                | X_EMPTY                             | END              | remote    | wilderness | false    | 50
+RURAL_DISTRICT   | *                         | J_EDGE_OUT                | X_SPARSE,X_FRINGE                   | END              | rural     | wall       | false    | 20
+RURAL_DISTRICT   | *                         | J_EDGE_IN                 | X_POINT_CORE,X_SHEET_CORE           | END              | village   | coastal    | true     | 5
+RURAL_DISTRICT   | *                         | J_CENTRAL                 | X_POINT_CORE,X_SHEET_CORE           | END              | village   | core       | true     | 5
+RURAL_DISTRICT   | *                         | J_EDGE_IN,J_CENTRAL       | X_FRINGE                            | END              | rural     | fringe     | false    | 10
+RURAL_DISTRICT   | *                         | *                         | *                                   | END              | rural     | fringe     | false    | 20
 
-URBAN_BASIN      | *                         | J_SHEET                   | *                                   | END:URBAN_SHEET        | true     | 5
-URBAN_BASIN      | *                         | J_LINEAR                  | X_POINT_CORE,X_SHEET_CORE,X_FRINGE  | END:URBAN_CORRIDOR     | true     | 5
-URBAN_BASIN      | *                         | J_LINEAR                  | X_EMPTY,X_SPARSE                    | END:CORRIDOR_OUTLIER   | false    | 20
-URBAN_BASIN      | *                         | J_OUTWARD                 | *                                   | END:METRO_DIVIDE       | false    | 20
-URBAN_BASIN      | *                         | J_EDGE_OUT                | *                                   | END:METRO_ESCARPMENT   | false    | 20
-URBAN_BASIN      | *                         | J_EDGE_IN,J_CENTRAL       | X_FRINGE                            | END:METRO_FRINGE       | true     | 10
-URBAN_BASIN      | *                         | J_EDGE_IN                 | X_POINT_CORE,X_SHEET_CORE           | CONFINED_CORE          | -        | -
-URBAN_BASIN      | *                         | J_CENTRAL                 | X_POINT_CORE,X_SHEET_CORE           | CENTRAL_CORE           | -        | -
-URBAN_BASIN      | *                         | *                         | *                                   | END:BASIN_OUTLIER      | false    | 20
+# --- URBAN BASIN ENVELOPE (Z@60 >= 100k) ---
+URBAN_BASIN      | *                         | J_NULL,J_SPARSE           | X_POINT_CORE,X_SHEET_CORE,X_SPARSE  | END              | rural     | island     | false    | 20
+URBAN_BASIN      | *                         | J_NULL,J_SPARSE           | X_EMPTY                             | END              | remote    | wilderness | false    | 50
+URBAN_BASIN      | *                         | J_LINEAR                  | X_POINT_CORE,X_SHEET_CORE           | BASIN_CORRIDOR   | -         | -          | -        | -
+URBAN_BASIN      | *                         | J_LINEAR                  | X_FRINGE                            | END              | village   | corridor   | true     | 10
+URBAN_BASIN      | *                         | J_LINEAR                  | X_EMPTY,X_SPARSE                    | END              | rural     | corridor   | false    | 20
+URBAN_BASIN      | *                         | J_SHEET                   | *                                   | BASIN_EXPANSE    | -         | -          | -        | -
+URBAN_BASIN      | *                         | J_OUTWARD                 | *                                   | END              | rural     | saddle     | false    | 20
+URBAN_BASIN      | *                         | J_EDGE_OUT                | X_EMPTY                             | END              | remote    | wall       | false    | 20
+URBAN_BASIN      | *                         | J_EDGE_OUT                | X_SPARSE,X_FRINGE                   | END              | rural     | wall       | false    | 20
+URBAN_BASIN      | *                         | J_EDGE_IN                 | X_POINT_CORE,X_SHEET_CORE           | CONFINED_CORE    | -         | -          | -        | -
+URBAN_BASIN      | *                         | J_CENTRAL                 | X_POINT_CORE,X_SHEET_CORE           | CENTRAL_CORE     | -         | -          | -        | -
+URBAN_BASIN      | *                         | J_EDGE_IN,J_CENTRAL       | X_FRINGE                            | BASIN_FRINGE     | -         | -          | -        | -
+URBAN_BASIN      | *                         | *                         | X_EMPTY                             | END              | remote    | wilderness | false    | 50
+URBAN_BASIN      | *                         | *                         | *                                   | END              | rural     | wall       | false    | 20
 
-CONFINED_CORE    | Z_METRO,Z_CITY            | *                         | *                                   | END:COASTAL_METRO      | true     | 5
-CONFINED_CORE    | Z_TOWN                    | *                         | *                                   | END:REGIONAL_HUB       | true     | 5
+# --- SCALE RESOLUTION FOR URBAN BASIN SUB-STATES ---
+BASIN_CORRIDOR   | Z_TOWN                    | *                         | *                                   | END              | town      | corridor   | true     | 5
+BASIN_CORRIDOR   | Z_CITY                    | *                         | *                                   | END              | city      | corridor   | true     | 5
+BASIN_CORRIDOR   | Z_METRO                   | *                         | *                                   | END              | metro     | corridor   | true     | 5
 
-CENTRAL_CORE     | Z_METRO,Z_CITY            | *                         | *                                   | END:METRO_CORE         | true     | 5
-CENTRAL_CORE     | Z_TOWN                    | *                         | *                                   | END:REGIONAL_HUB       | true     | 5
+BASIN_EXPANSE    | Z_TOWN                    | *                         | *                                   | END              | town      | expanse    | true     | 5
+BASIN_EXPANSE    | Z_CITY                    | *                         | *                                   | END              | city      | expanse    | true     | 5
+BASIN_EXPANSE    | Z_METRO                   | *                         | *                                   | END              | metro     | expanse    | true     | 5
+
+BASIN_FRINGE     | Z_TOWN                    | *                         | *                                   | END              | town      | fringe     | true     | 10
+BASIN_FRINGE     | Z_CITY                    | *                         | *                                   | END              | city      | fringe     | true     | 10
+BASIN_FRINGE     | Z_METRO                   | *                         | *                                   | END              | metro     | fringe     | true     | 10
+
+CONFINED_CORE    | Z_TOWN                    | *                         | *                                   | END              | town      | coastal    | true     | 5
+CONFINED_CORE    | Z_CITY                    | *                         | *                                   | END              | city      | coastal    | true     | 5
+CONFINED_CORE    | Z_METRO                   | *                         | *                                   | END              | metro     | coastal    | true     | 5
+
+CENTRAL_CORE     | Z_TOWN                    | *                         | *                                   | END              | town      | core       | true     | 5
+CENTRAL_CORE     | Z_CITY                    | *                         | *                                   | END              | city      | core       | true     | 5
+CENTRAL_CORE     | Z_METRO                   | *                         | *                                   | END              | metro     | core       | true     | 5
