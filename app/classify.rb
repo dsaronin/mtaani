@@ -223,14 +223,35 @@ module Mtaani
         geom_class = terminal_rule.geometry_class
         is_urban   = terminal_rule.is_urban
         radius     = terminal_rule.feature_capture_radius
+        center     = radar.center_lens
+        max_j_dens = radar.hex_lenses.map { |l| l.densities[IDX_20KM] }.max
 
-        if tokens.z_tier == :z_sparse && geom_class == :core && radar.center_lens.pops[IDX_5KM].zero?
+        if tokens.z_tier == :z_sparse && geom_class == :core && center.pops[IDX_5KM].zero?
           return [:remote, :wilderness, false, 50]
         end
 
+        if geom_class == :saddle && center.pops[IDX_10KM].zero?
+          return [:remote, :saddle, false, 20]
+        end
+
+        if geom_class == :wall && max_j_dens < LEXER_THRESHOLDS[:j_wilderness_max_dens20]
+          if tokens.x_profile == :x_empty
+            return [:remote, :wilderness, false, 50]
+          elsif center.pops[IDX_10KM] < LEXER_THRESHOLDS[:x_negligible_pop10]
+            return [:rural, :wilderness, false, 50]
+          end
+        end
+
         if geom_class == :wall && tokens.x_profile == :x_empty &&
-           radar.hex_lenses.map { |l| l.densities[IDX_20KM] }.max < LEXER_THRESHOLDS[:j_wilderness_max_dens20]
-          return [:remote, :wilderness, false, 50]
+           center.densities[IDX_20KM] >= LEXER_THRESHOLDS[:x_wall_city_min_dens20]
+          return [:city, :wall, false, 20]
+        end
+
+        if geom_class == :wall && tokens.x_profile == :x_sparse &&
+           tokens.j_horizon == :j_central &&
+           radar.envelope_density < LEXER_THRESHOLDS[:z_rural_expanse_max_dens60] &&
+           max_j_dens < LEXER_THRESHOLDS[:j_linear_min_dens20]
+          return [:rural, :expanse, false, 20]
         end
 
         return [pop_class, geom_class, is_urban, radius] unless is_urban
@@ -303,10 +324,18 @@ module Mtaani
         return :j_sheet   if j_expanse?(j_pops_20, j_dens_20, center_lens)
         return :j_outward if j_outward?(hex_lenses, j_dens_20, center_lens)
 
-        edge_token = classify_j_edge(j_pops_20, j_dens_20, center_lens)
+        edge_token = classify_j_edge(hex_lenses, j_pops_20, j_dens_20, center_lens)
         return edge_token if edge_token
 
         :j_central
+      end
+
+# **************************************
+      # True when a J sector is empty at 20 km OR holds population solely on its
+      # outer 10..20 km rim across open water (J@5 == 0, J@10 == 0, S@5 == 0).
+# **************************************
+      def locally_empty_sector?(lens, pop20)
+        pop20.zero? || (lens.pops[IDX_5KM].zero? && lens.pops[IDX_10KM].zero? && lens.spot_count_5km.to_i.zero?)
       end
 
 # **************************************
@@ -320,7 +349,7 @@ module Mtaani
         return false unless contiguous_ring_mask?(empty_mask)
 
         hex_lenses.zip(empty_mask).all? do |lens, is_empty|
-          is_empty || (lens.pops[IDX_5KM].zero? && lens.pops[IDX_10KM].zero? && lens.spot_count_5km.to_i.zero?)
+          is_empty || locally_empty_sector?(lens, lens.pops[IDX_20KM])
         end
       end
 
@@ -443,24 +472,26 @@ module Mtaani
       end
 
 # **************************************
-      # True when X is near empty (Pop@5 == 0, arrow weight <= 2) and either:
-      # 1) A populated J lens pulls radially outward from X, OR
-      # 2) Opposite J sectors form a populated saddle axis >= 25 /km2 stronger
-      #    than X@20 and flanking J sectors.
+      # True when X is near empty (Pop@5 == 0) and either:
+      # 1) Arrow weight <= 2 and a populated J lens pulls radially outward, OR
+      # 2) Pop@10 == 0 and opposite J sectors form a populated saddle axis
+      #    >= 25 /km2 stronger than X@20 and flanking J sectors (e.g. Altamont Pass).
 # **************************************
       def j_outward?(hex_lenses, j_dens_20, center_lens)
         return false unless center_lens.pops[IDX_5KM].zero?
 
         x_weight = center_lens.arrow ? center_lens.arrow.weight : 0
-        return false unless x_weight <= LEXER_THRESHOLDS[:j_outward_max_x_wt]
+        if x_weight <= LEXER_THRESHOLDS[:j_outward_max_x_wt]
+          outward_arrow = hex_lenses.any? do |lens|
+            arrow = lens.arrow
+            next false unless arrow && arrow.weight > x_weight
 
-        outward_arrow = hex_lenses.any? do |lens|
-          arrow = lens.arrow
-          next false unless arrow && arrow.weight > x_weight
-
-          angular_diff_deg(arrow.bearing_deg, lens.azimuth_deg) <= OUTWARD_CONE_HALF_DEG
+            angular_diff_deg(arrow.bearing_deg, lens.azimuth_deg) <= OUTWARD_CONE_HALF_DEG
+          end
+          return true if outward_arrow
         end
-        return true if outward_arrow
+
+        return false unless center_lens.pops[IDX_10KM].zero?
 
         x_dens_20   = center_lens.densities[IDX_20KM]
         min_saddle  = LEXER_THRESHOLDS[:j_saddle_min_dens20]
@@ -483,23 +514,26 @@ module Mtaani
       end
 
 # **************************************
-      # Evaluates J_EDGE_IN (3..4 contiguous empty ocean/terrain J spheres
-      # opposite populated sectors with X inside the pull) vs J_EDGE_OUT (1..3
-      # contiguous heavy J lenses opposite light/empty J with X light/empty).
-      # Returns :j_edge_in, :j_edge_out, or nil.
+      # Evaluates J_EDGE_IN (3..4 contiguous locally-empty ocean/terrain J
+      # sectors opposite populated sectors with X inside the 10 km pull) vs
+      # J_EDGE_OUT (1..3 contiguous heavy J lenses opposite light/empty J with X
+      # outside the 10 km pull). Returns :j_edge_in, :j_edge_out, or nil.
 # **************************************
-      def classify_j_edge(j_pops_20, j_dens_20, center_lens)
-        empty_mask = j_pops_20.map(&:zero?)
-        empty_cnt  = empty_mask.count(true)
+      def classify_j_edge(hex_lenses, j_pops_20, j_dens_20, center_lens)
+        local_empty_mask = hex_lenses.zip(j_pops_20).map { |lens, p20| locally_empty_sector?(lens, p20) }
+        local_empty_cnt  = local_empty_mask.count(true)
 
-        x_dens_20 = center_lens.densities[IDX_20KM]
-        x_weight  = center_lens.arrow ? center_lens.arrow.weight : 0
-        x_in_pull = x_dens_20 >= LEXER_THRESHOLDS[:j_edge_in_min_x_dens20] ||
-                    x_weight >= LEXER_THRESHOLDS[:j_edge_in_min_x_wt]
+        has_local_10km = center_lens.pops[IDX_10KM].positive? ||
+                         center_lens.spot_count_5km.to_i >= LEXER_THRESHOLDS[:s5_pos_min_count]
+        x_dens_20      = center_lens.densities[IDX_20KM]
+        x_weight       = center_lens.arrow ? center_lens.arrow.weight : 0
+        x_in_pull      = has_local_10km &&
+                         (x_dens_20 >= LEXER_THRESHOLDS[:j_edge_in_min_x_dens20] ||
+                          x_weight >= LEXER_THRESHOLDS[:j_edge_in_min_x_wt])
 
         if x_in_pull &&
-           empty_cnt.between?(LEXER_THRESHOLDS[:j_coastal_min_empty_sectors], LEXER_THRESHOLDS[:j_coastal_max_empty_sectors]) &&
-           contiguous_ring_mask?(empty_mask)
+           local_empty_cnt.between?(LEXER_THRESHOLDS[:j_coastal_min_empty_sectors], LEXER_THRESHOLDS[:j_coastal_max_empty_sectors]) &&
+           contiguous_ring_mask?(local_empty_mask)
           return :j_edge_in
         end
 
@@ -538,7 +572,7 @@ module Mtaani
 
 # **************************************
       # Maps center lens X@5..20 radial profile + 5 km S.* structure count onto
-      # +GEO_TOKENS[:x_profile]+ using Pop@5 + S@5 + coastal peninsula gating:
+      # +GEO_TOKENS[:x_profile]+ using Pop@5 + S@5 + coastal cape gating:
       # +x_empty > x_fringe > x_point_core > x_sheet_core > x_sparse+.
 # **************************************
       def classify_x(center_lens, hex_lenses)
@@ -551,11 +585,11 @@ module Mtaani
         village_in_10km           = pop_5.zero? &&
                                     pop_10.between?(LEXER_THRESHOLDS[:x_village_min_pop], LEXER_THRESHOLDS[:x_village_max_pop] - 1) &&
                                     dens_10 >= LEXER_THRESHOLDS[:x_village_min_dens10]
-        coastal_peninsula         = coastal_peninsula_fringe?(pop_5, z_cap_10_pct, dens_10, hex_lenses)
+        coastal_cape              = coastal_cape_core?(pop_5, z_cap_10_pct, dens_10, hex_lenses)
 
-        if pop_5.zero? && !s_pos && !coastal_peninsula && !village_in_10km
+        if pop_5.zero? && !s_pos && !coastal_cape && !village_in_10km
           :x_empty
-        elsif pop_5.zero? && (s_pos || coastal_peninsula) &&
+        elsif pop_5.zero? && s_pos &&
               (z_cap_10_pct >= LEXER_THRESHOLDS[:x_fringe_min_z_cap_pct] ||
                dens_10 >= LEXER_THRESHOLDS[:x_fringe_min_dens10])
           :x_fringe
@@ -564,7 +598,7 @@ module Mtaani
               dens_5 > (LEXER_THRESHOLDS[:x_point_taper_ratio] * dens_20)
           :x_point_core
         elsif (has_village_mass && dens_5 >= LEXER_THRESHOLDS[:x_sheet_min_dens5] &&
-               dens_5 <= (LEXER_THRESHOLDS[:x_point_taper_ratio] * dens_20)) || s_pos || village_in_10km
+               dens_5 <= (LEXER_THRESHOLDS[:x_point_taper_ratio] * dens_20)) || s_pos || village_in_10km || coastal_cape
           :x_sheet_core
         else
           :x_sparse
@@ -572,18 +606,19 @@ module Mtaani
       end
 
 # **************************************
-      # True when Pop@5 == 0 sits inside a dense urban 10 km fringe bordered by
-      # 3..4 contiguous completely empty ocean J sectors (e.g. Masaki, Mbezi Beach).
+      # True when Pop@5 == 0 sits on a dense urban cape (Z-Cap@10 >= 50% or
+      # Dens@10 >= 500 /km2) bordered by 3..4 contiguous locally-empty ocean J
+      # sectors (e.g. Masaki cape in Dar es Salaam).
 # **************************************
-      def coastal_peninsula_fringe?(pop_5, z_cap_10_pct, dens_10, hex_lenses)
+      def coastal_cape_core?(pop_5, z_cap_10_pct, dens_10, hex_lenses)
         return false unless pop_5.zero?
         return false unless z_cap_10_pct >= LEXER_THRESHOLDS[:x_fringe_min_z_cap_pct] ||
                             dens_10 >= LEXER_THRESHOLDS[:x_fringe_min_dens10]
 
-        empty_mask = hex_lenses.map { |lens| lens.pops[IDX_20KM].zero? }
-        empty_cnt  = empty_mask.count(true)
-        empty_cnt.between?(LEXER_THRESHOLDS[:j_coastal_min_empty_sectors], LEXER_THRESHOLDS[:j_coastal_max_empty_sectors]) &&
-          contiguous_ring_mask?(empty_mask)
+        local_empty_mask = hex_lenses.map { |lens| locally_empty_sector?(lens, lens.pops[IDX_20KM]) }
+        local_empty_cnt  = local_empty_mask.count(true)
+        local_empty_cnt.between?(LEXER_THRESHOLDS[:j_coastal_min_empty_sectors], LEXER_THRESHOLDS[:j_coastal_max_empty_sectors]) &&
+          contiguous_ring_mask?(local_empty_mask)
       end
 
 # **************************************
