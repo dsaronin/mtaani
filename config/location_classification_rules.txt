@@ -8,6 +8,7 @@ START            | Z_TOWN,Z_CITY,Z_METRO     | *                         | *    
 # --- SPARSE MACRO ENVELOPE (Z@60 < 50k) ---
 SPARSE           | *                         | J_EDGE_IN                 | X_POINT_CORE,X_SHEET_CORE           | END              | rural     | coastal    | false    | 20
 SPARSE           | *                         | J_NULL,J_SPARSE           | X_POINT_CORE,X_SHEET_CORE           | END              | rural     | island     | false    | 20
+SPARSE           | *                         | J_NULL,J_SPARSE           | X_SPARSE                            | END              | remote    | core       | false    | 20
 SPARSE           | *                         | *                         | X_POINT_CORE,X_SHEET_CORE           | END              | remote    | core       | false    | 20
 SPARSE           | *                         | J_OUTWARD                 | *                                   | END              | remote    | saddle     | false    | 20
 SPARSE           | *                         | *                         | X_FRINGE                            | END              | remote    | fringe     | false    | 10
@@ -39,7 +40,7 @@ URBAN_BASIN      | *                         | J_EDGE_OUT                | X_SPA
 URBAN_BASIN      | *                         | J_EDGE_IN                 | X_POINT_CORE,X_SHEET_CORE           | CONFINED_CORE    | -         | -          | -        | -
 URBAN_BASIN      | *                         | J_CENTRAL                 | X_POINT_CORE,X_SHEET_CORE           | CENTRAL_CORE     | -         | -          | -        | -
 URBAN_BASIN      | *                         | J_EDGE_IN,J_CENTRAL       | X_FRINGE                            | BASIN_FRINGE     | -         | -          | -        | -
-URBAN_BASIN      | *                         | *                         | X_EMPTY                             | END              | remote    | wilderness | false    | 50
+URBAN_BASIN      | *                         | *                         | X_EMPTY                             | END              | remote    | wall       | false    | 20
 URBAN_BASIN      | *                         | *                         | *                                   | END              | rural     | wall       | false    | 20
 
 # --- SCALE RESOLUTION FOR URBAN BASIN SUB-STATES ---

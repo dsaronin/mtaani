@@ -166,14 +166,14 @@ module Mtaani
         radar = resolve_radar(target, probe)
         tokens = lex_radar(radar)
         terminal_rule, path = traverse_tokens(tokens, rule_table)
-        pop_class = resolve_population_class(terminal_rule, radar)
-        arrow = terminal_rule.is_urban ? radar.center_lens.arrow : nil
+        pop_class, geom_class, is_urban, radius = refine_terminal_outcome(terminal_rule, tokens, radar)
+        arrow = is_urban ? radar.center_lens.arrow : nil
 
         RadarSolution.new(
           population_class:       pop_class,
-          geometry_class:         terminal_rule.geometry_class,
-          is_urban:               terminal_rule.is_urban,
-          feature_capture_radius: terminal_rule.feature_capture_radius,
+          geometry_class:         geom_class,
+          is_urban:               is_urban,
+          feature_capture_radius: radius,
           gravity_arrow:          arrow,
           radar_lex_tokens:       tokens,
           transition_path:        path
@@ -196,7 +196,7 @@ module Mtaani
         RadarLexTokens.new(
           z_tier:    classify_z(radar.envelope_pop),
           j_horizon: classify_j(radar.hex_lenses, radar.center_lens),
-          x_profile: classify_x(radar.center_lens)
+          x_profile: classify_x(radar.center_lens, radar.hex_lenses)
         ).freeze
       end
 
@@ -214,22 +214,64 @@ module Mtaani
       end
 
 # **************************************
-      # Refines urban macro-basin scale (:town, :city, :metro) to :village when
-      # the local 10 km settlement peephole holds 5,000..<100,000 residents
-      # embedded inside a larger corridor or fringe (e.g., Orinda, Springfield).
+      # Applies cross-scale coupling between X@5..10 peephole, J inner-to-outer
+      # horizon, and Z@60 macro basin to finalize (population_class,
+      # geometry_class, is_urban, radius).
 # **************************************
-      def resolve_population_class(terminal_rule, radar)
-        base = terminal_rule.population_class
-        return base unless terminal_rule.is_urban
-        return base unless %i[town city metro].include?(base)
+      def refine_terminal_outcome(terminal_rule, tokens, radar)
+        pop_class  = terminal_rule.population_class
+        geom_class = terminal_rule.geometry_class
+        is_urban   = terminal_rule.is_urban
+        radius     = terminal_rule.feature_capture_radius
 
-        local_pop10 = radar.center_lens.pops[IDX_10KM]
-        min_village = LEXER_THRESHOLDS[:x_village_min_pop]
-        max_village = Z_POP_BOUNDS.fetch(:z_rural).end
-        return :village if local_pop10 >= min_village && local_pop10 < max_village &&
-                           %i[corridor fringe].include?(terminal_rule.geometry_class)
+        if tokens.z_tier == :z_sparse && geom_class == :core && radar.center_lens.pops[IDX_5KM].zero?
+          return [:remote, :wilderness, false, 50]
+        end
 
-        base
+        if geom_class == :wall && tokens.x_profile == :x_empty &&
+           radar.hex_lenses.map { |l| l.densities[IDX_20KM] }.max < LEXER_THRESHOLDS[:j_wilderness_max_dens20]
+          return [:remote, :wilderness, false, 50]
+        end
+
+        return [pop_class, geom_class, is_urban, radius] unless is_urban
+
+        refine_urban_scale(pop_class, geom_class, is_urban, radius, radar)
+      end
+
+# **************************************
+      # Refines urban macro-basin scale (:town, :city, :metro) using local
+      # X@5..10 settlement mass, expanse scale step-down, and escarpment offset.
+# **************************************
+      def refine_urban_scale(pop_class, geom_class, is_urban, radius, radar)
+        center     = radar.center_lens
+        pop_5      = center.pops[IDX_5KM]
+        pop_10     = center.pops[IDX_10KM]
+        dens_20    = center.densities[IDX_20KM]
+        min_vil    = LEXER_THRESHOLDS[:x_village_min_pop]
+        max_vil    = LEXER_THRESHOLDS[:x_village_max_pop]
+        empty_j    = radar.hex_lenses.count { |l| l.pops[IDX_20KM].zero? }
+        arrow_dist = center.arrow ? center.arrow.distance_km : 0.0
+
+        if geom_class == :corridor && pop_10 < LEXER_THRESHOLDS[:x_rural_corridor_max_pop10] &&
+           dens_20 < LEXER_THRESHOLDS[:j_linear_min_dens20]
+          return [:rural, :corridor, false, 20]
+        end
+
+        if geom_class == :corridor && pop_5 >= min_vil && pop_5 < LEXER_THRESHOLDS[:x_village_corridor_max_pop5]
+          pop_class = :village
+        elsif %i[town city metro].include?(pop_class) && pop_10 >= min_vil && pop_10 < max_vil
+          pop_class = :village
+        elsif pop_class == :metro && geom_class == :expanse && pop_10 < LEXER_THRESHOLDS[:x_expanse_city_max_pop10]
+          pop_class = :city
+        end
+
+        if pop_class == :village && %i[core coastal].include?(geom_class) &&
+           empty_j >= LEXER_THRESHOLDS[:j_coastal_min_empty_sectors] &&
+           arrow_dist >= LEXER_THRESHOLDS[:x_rim_offset_min_km]
+          return [:village, :fringe, false, 10]
+        end
+
+        [pop_class, geom_class, is_urban, radius]
       end
 
 # **************************************
@@ -245,24 +287,58 @@ module Mtaani
       end
 
 # **************************************
-      # Maps the 6 hexagonal J lenses (@20) and center X lens onto
-      # +GEO_TOKENS[:j_horizon]+ in strict top-down precedence:
-      # +j_null > j_sparse > j_linear > j_sheet > j_outward > j_edge_in > j_edge_out > j_central+.
+      # Maps the 6 hexagonal J lenses (@5..20) and center X lens onto
+      # +GEO_TOKENS[:j_horizon]+ using inner-to-outer horizon coupling:
+      # +j_null > j_sparse_coastal > j_island > j_sparse > j_linear > j_sheet > j_outward > j_edge_in > j_edge_out > j_central+.
 # **************************************
       def classify_j(hex_lenses, center_lens)
         j_pops_20 = hex_lenses.map { |lens| lens.pops[IDX_20KM] }
         return :j_null if j_pops_20.all?(&:zero?)
 
         j_dens_20 = hex_lenses.map { |lens| lens.densities[IDX_20KM] }
+        return :j_edge_in if j_sparse_coastal_ring?(j_pops_20, j_dens_20, center_lens)
+        return :j_sparse  if j_island_ring?(hex_lenses, j_pops_20)
         return :j_sparse  if j_dens_20.max < LEXER_THRESHOLDS[:j_sparse_max_dens20]
-        return :j_linear  if j_linear?(j_dens_20, center_lens)
+        return :j_linear  if j_linear?(hex_lenses, j_dens_20, center_lens)
         return :j_sheet   if j_expanse?(j_pops_20, j_dens_20, center_lens)
-        return :j_outward if j_outward?(hex_lenses, center_lens)
+        return :j_outward if j_outward?(hex_lenses, j_dens_20, center_lens)
 
         edge_token = classify_j_edge(j_pops_20, j_dens_20, center_lens)
         return edge_token if edge_token
 
         :j_central
+      end
+
+# **************************************
+      # True when >= 4 contiguous J sectors are completely empty (Pop@20 == 0)
+      # and any remaining populated sectors are outer-rim-only (J@5 == 0,
+      # J@10 == 0, S@5 == 0), indicating an isolated island separated by water.
+# **************************************
+      def j_island_ring?(hex_lenses, j_pops_20)
+        empty_mask = j_pops_20.map(&:zero?)
+        return false unless empty_mask.count(true) >= LEXER_THRESHOLDS[:j_island_min_empty_sectors]
+        return false unless contiguous_ring_mask?(empty_mask)
+
+        hex_lenses.zip(empty_mask).all? do |lens, is_empty|
+          is_empty || (lens.pops[IDX_5KM].zero? && lens.pops[IDX_10KM].zero? && lens.spot_count_5km.to_i.zero?)
+        end
+      end
+
+# **************************************
+      # True when a sparse macro site has 3..4 contiguous completely empty
+      # ocean J sectors and an offset local settlement core (e.g. TuTu Ridge).
+# **************************************
+      def j_sparse_coastal_ring?(j_pops_20, j_dens_20, center_lens)
+        return false unless j_dens_20.max < LEXER_THRESHOLDS[:j_sparse_max_dens20]
+        return false unless center_lens.pops[IDX_5KM] >= LEXER_THRESHOLDS[:x_village_min_pop]
+
+        arrow_dist = center_lens.arrow ? center_lens.arrow.distance_km : 0.0
+        return false unless arrow_dist >= LEXER_THRESHOLDS[:x_sparse_coastal_offset_km]
+
+        empty_mask = j_pops_20.map(&:zero?)
+        empty_cnt  = empty_mask.count(true)
+        empty_cnt.between?(LEXER_THRESHOLDS[:j_coastal_min_empty_sectors], LEXER_THRESHOLDS[:j_coastal_max_empty_sectors]) &&
+          contiguous_ring_mask?(empty_mask)
       end
 
 # **************************************
@@ -289,19 +365,30 @@ module Mtaani
       end
 
 # **************************************
-      # True when X@20 density >= 25 /km2 and one opposite J axis (J_i, J_{i+3})
-      # both have Dens@20 >= 25 /km2 while all 4 flanking J lenses are < 0.25x
-      # the primary axis mean density.
+      # Evaluates bidirectional corridor structure across three scales:
+      # 1) Opposite J@20 axis >= 25 /km2 with low flanking J@20 (< 0.25x),
+      # 2) Opposite J@5 inner-core axis >= 250 /km2 inside a metro sheet (Orinda),
+      # 3) Rural mountain/highway spine with 3..4 negligible forest sectors (Pollock Pines).
 # **************************************
-      def j_linear?(j_dens_20, center_lens)
+      def j_linear?(hex_lenses, j_dens_20, center_lens)
+        return true if j_linear_outer_axis?(j_dens_20, center_lens)
+        return true if j_linear_inner_axis?(hex_lenses, center_lens)
+
+        j_rural_highway_spine?(hex_lenses, j_dens_20, center_lens)
+      end
+
+# **************************************
+      # Opposite J@20 axis >= 25 /km2 with X@20 >= 25 /km2 and < 0.25x flanks.
+# **************************************
+      def j_linear_outer_axis?(j_dens_20, center_lens)
         min_dense = LEXER_THRESHOLDS[:j_linear_min_dens20]
         return false if center_lens.densities[IDX_20KM] < min_dense
 
         flank_ratio = LEXER_THRESHOLDS[:j_linear_flank_ratio]
         (0...HALF_HEX_COUNT).any? do |axis|
-          opp     = axis + HALF_HEX_COUNT
-          d_a     = j_dens_20[axis]
-          d_b     = j_dens_20[opp]
+          opp = axis + HALF_HEX_COUNT
+          d_a = j_dens_20[axis]
+          d_b = j_dens_20[opp]
           next false unless d_a >= min_dense && d_b >= min_dense
 
           flank_cap = ((d_a + d_b) / 2.0) * flank_ratio
@@ -311,27 +398,93 @@ module Mtaani
       end
 
 # **************************************
-      # True when X is near empty (Pop@5 == 0, arrow weight <= 2) and at least
-      # one populated J lens has a GravityArrow pulling radially outward from X
-      # with stronger pull weight than X.
+      # Opposite J@5 inner-core axis >= 250 /km2 flanked by empty/light J@5
+      # sectors when X@5 is village-scale (< 50k), separating transport corridors
+      # embedded in metro basins (e.g. Orinda) from uniform expanses.
 # **************************************
-      def j_outward?(hex_lenses, center_lens)
+      def j_linear_inner_axis?(hex_lenses, center_lens)
+        pop_5 = center_lens.pops[IDX_5KM]
+        return false unless pop_5 >= LEXER_THRESHOLDS[:x_village_min_pop] &&
+                            pop_5 < LEXER_THRESHOLDS[:x_village_corridor_max_pop5]
+
+        j_dens_5  = hex_lenses.map { |lens| lens.densities[IDX_5KM] }
+        min_inner = LEXER_THRESHOLDS[:j_inner_corridor_min_dens5]
+        ratio     = LEXER_THRESHOLDS[:j_inner_corridor_flank_ratio]
+
+        (0...HALF_HEX_COUNT).any? do |axis|
+          opp = axis + HALF_HEX_COUNT
+          d_a = j_dens_5[axis]
+          d_b = j_dens_5[opp]
+          next false unless d_a >= min_inner && d_b >= min_inner
+
+          flanks     = j_dens_5.each_with_index.reject { |_, idx| idx == axis || idx == opp }.map(&:first)
+          flank_mean = flanks.sum / flanks.size.to_f
+          flank_mean < ((d_a + d_b) / 2.0) * ratio
+        end
+      end
+
+# **************************************
+      # Small rural highway settlement (Pop@5 >= 5k, X@20 Dens < 25 /km2)
+      # bordered by 3..4 contiguous negligible-density forest J sectors and
+      # 1..2 inner-active highway J sectors (J@10 > 0, Dens@20 >= 25 /km2).
+# **************************************
+      def j_rural_highway_spine?(hex_lenses, j_dens_20, center_lens)
+        return false unless center_lens.pops[IDX_5KM] >= LEXER_THRESHOLDS[:x_village_min_pop]
+        return false unless center_lens.densities[IDX_20KM] < LEXER_THRESHOLDS[:j_linear_min_dens20]
+
+        negligible_mask = j_dens_20.map { |d| d < LEXER_THRESHOLDS[:j_negligible_dens20] }
+        negligible_cnt  = negligible_mask.count(true)
+        return false unless negligible_cnt.between?(LEXER_THRESHOLDS[:j_coastal_min_empty_sectors], LEXER_THRESHOLDS[:j_coastal_max_empty_sectors])
+        return false unless contiguous_ring_mask?(negligible_mask)
+
+        hex_lenses.zip(j_dens_20).any? do |lens, d20|
+          lens.pops[IDX_10KM].positive? && d20 >= LEXER_THRESHOLDS[:j_linear_min_dens20]
+        end
+      end
+
+# **************************************
+      # True when X is near empty (Pop@5 == 0, arrow weight <= 2) and either:
+      # 1) A populated J lens pulls radially outward from X, OR
+      # 2) Opposite J sectors form a populated saddle axis >= 25 /km2 stronger
+      #    than X@20 and flanking J sectors.
+# **************************************
+      def j_outward?(hex_lenses, j_dens_20, center_lens)
         return false unless center_lens.pops[IDX_5KM].zero?
 
         x_weight = center_lens.arrow ? center_lens.arrow.weight : 0
         return false unless x_weight <= LEXER_THRESHOLDS[:j_outward_max_x_wt]
 
-        hex_lenses.any? do |lens|
+        outward_arrow = hex_lenses.any? do |lens|
           arrow = lens.arrow
           next false unless arrow && arrow.weight > x_weight
 
           angular_diff_deg(arrow.bearing_deg, lens.azimuth_deg) <= OUTWARD_CONE_HALF_DEG
         end
+        return true if outward_arrow
+
+        x_dens_20   = center_lens.densities[IDX_20KM]
+        min_saddle  = LEXER_THRESHOLDS[:j_saddle_min_dens20]
+        flank_ratio = LEXER_THRESHOLDS[:j_saddle_flank_ratio]
+        x_ratio     = LEXER_THRESHOLDS[:j_saddle_x_ratio]
+
+        (0...HALF_HEX_COUNT).any? do |axis|
+          opp = axis + HALF_HEX_COUNT
+          d_a = j_dens_20[axis]
+          d_b = j_dens_20[opp]
+          next false unless d_a >= min_saddle && d_b >= min_saddle
+
+          axis_mean  = (d_a + d_b) / 2.0
+          next false unless x_dens_20 < axis_mean * x_ratio
+
+          flanks     = j_dens_20.each_with_index.reject { |_, idx| idx == axis || idx == opp }.map(&:first)
+          flank_mean = flanks.sum / flanks.size.to_f
+          flank_mean < axis_mean * flank_ratio
+        end
       end
 
 # **************************************
-      # Evaluates J_EDGE_IN (3..4 contiguous empty J spheres opposite dense
-      # populated sectors with X inside the pull) vs J_EDGE_OUT (1..3
+      # Evaluates J_EDGE_IN (3..4 contiguous empty ocean/terrain J spheres
+      # opposite populated sectors with X inside the pull) vs J_EDGE_OUT (1..3
       # contiguous heavy J lenses opposite light/empty J with X light/empty).
       # Returns :j_edge_in, :j_edge_out, or nil.
 # **************************************
@@ -385,31 +538,52 @@ module Mtaani
 
 # **************************************
       # Maps center lens X@5..20 radial profile + 5 km S.* structure count onto
-      # +GEO_TOKENS[:x_profile]+ in strict top-down precedence:
+      # +GEO_TOKENS[:x_profile]+ using Pop@5 + S@5 + coastal peninsula gating:
       # +x_empty > x_fringe > x_point_core > x_sheet_core > x_sparse+.
 # **************************************
-      def classify_x(center_lens)
+      def classify_x(center_lens, hex_lenses)
         pop_5, pop_10, _pop_20    = center_lens.pops
         dens_5, dens_10, dens_20  = center_lens.densities
         z_cap_10_pct              = center_lens.z_capture_ratios[IDX_10KM] * PERCENT_SCALE
-        s_pos                     = pop_5.zero? && center_lens.spot_count_5km.to_i >= LEXER_THRESHOLDS[:s5_pos_min_count]
-        has_village_mass          = pop_10 >= LEXER_THRESHOLDS[:x_village_min_pop]
+        spot_5                    = center_lens.spot_count_5km.to_i
+        s_pos                     = pop_5.zero? && spot_5 >= LEXER_THRESHOLDS[:s5_pos_min_count]
+        has_village_mass          = pop_5 >= LEXER_THRESHOLDS[:x_village_min_pop]
+        village_in_10km           = pop_5.zero? &&
+                                    pop_10.between?(LEXER_THRESHOLDS[:x_village_min_pop], LEXER_THRESHOLDS[:x_village_max_pop] - 1) &&
+                                    dens_10 >= LEXER_THRESHOLDS[:x_village_min_dens10]
+        coastal_peninsula         = coastal_peninsula_fringe?(pop_5, z_cap_10_pct, dens_10, hex_lenses)
 
-        if pop_5.zero? && pop_10.zero? && !s_pos
+        if pop_5.zero? && !s_pos && !coastal_peninsula && !village_in_10km
           :x_empty
-        elsif pop_5.zero? && !s_pos &&
+        elsif pop_5.zero? && (s_pos || coastal_peninsula) &&
               (z_cap_10_pct >= LEXER_THRESHOLDS[:x_fringe_min_z_cap_pct] ||
                dens_10 >= LEXER_THRESHOLDS[:x_fringe_min_dens10])
           :x_fringe
-        elsif dens_5 >= LEXER_THRESHOLDS[:x_point_min_dens5] &&
+        elsif (dens_5 >= LEXER_THRESHOLDS[:x_point_min_dens5] ||
+               (has_village_mass && dens_5 >= LEXER_THRESHOLDS[:x_sheet_min_dens5])) &&
               dens_5 > (LEXER_THRESHOLDS[:x_point_taper_ratio] * dens_20)
           :x_point_core
         elsif (has_village_mass && dens_5 >= LEXER_THRESHOLDS[:x_sheet_min_dens5] &&
-               dens_5 <= (LEXER_THRESHOLDS[:x_point_taper_ratio] * dens_20)) || s_pos
+               dens_5 <= (LEXER_THRESHOLDS[:x_point_taper_ratio] * dens_20)) || s_pos || village_in_10km
           :x_sheet_core
         else
           :x_sparse
         end
+      end
+
+# **************************************
+      # True when Pop@5 == 0 sits inside a dense urban 10 km fringe bordered by
+      # 3..4 contiguous completely empty ocean J sectors (e.g. Masaki, Mbezi Beach).
+# **************************************
+      def coastal_peninsula_fringe?(pop_5, z_cap_10_pct, dens_10, hex_lenses)
+        return false unless pop_5.zero?
+        return false unless z_cap_10_pct >= LEXER_THRESHOLDS[:x_fringe_min_z_cap_pct] ||
+                            dens_10 >= LEXER_THRESHOLDS[:x_fringe_min_dens10]
+
+        empty_mask = hex_lenses.map { |lens| lens.pops[IDX_20KM].zero? }
+        empty_cnt  = empty_mask.count(true)
+        empty_cnt.between?(LEXER_THRESHOLDS[:j_coastal_min_empty_sectors], LEXER_THRESHOLDS[:j_coastal_max_empty_sectors]) &&
+          contiguous_ring_mask?(empty_mask)
       end
 
 # **************************************
