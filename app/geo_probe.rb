@@ -28,14 +28,15 @@ module Mtaani
 # **************************************
     include Environ::Coercion
 
-    DEFAULT_RADIUS_KM       = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
-    MAX_ENVELOPE_KM         = Environ::Constants::MAX_ENVELOPE_KM
-    SPOT_PROXY_RADIUS_KM    = Environ::Constants::SPOT_PROXY_RADIUS_KM
-    RADIUS_RANGE            = Environ::Constants::RADIUS_KM_RANGE
-    POP_MATRIX_RADII_KM     = Environ::Constants::POP_MATRIX_RADII_KM
-    ADMIN_CLASS             = "A"
-    SETTLEMENT_CLASS        = "P"
-    SPOT_CLASS              = "S"
+    DEFAULT_RADIUS_KM          = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
+    MAX_ENVELOPE_KM            = Environ::Constants::MAX_ENVELOPE_KM
+    SPOT_PROXY_RADIUS_KM       = Environ::Constants::SPOT_PROXY_RADIUS_KM
+    RADIUS_RANGE               = Environ::Constants::RADIUS_KM_RANGE
+    POP_MATRIX_RADII_KM        = Environ::Constants::POP_MATRIX_RADII_KM
+    SETTLEMENT_STRUCTURE_CODES = Environ::Constants::SETTLEMENT_STRUCTURE_CODES
+    ADMIN_CLASS                = "A"
+    SETTLEMENT_CLASS           = "P"
+    SPOT_CLASS                 = "S"
     ADMIN_SUBDIVISION_CODES = %w[ADM3 ADM4].freeze
     POP_ADMIN_CODE          = "ADM3"
     POP_SETTLEMENT_PREFIX   = "PPL%"
@@ -352,7 +353,7 @@ module Mtaani
 
 # **************************************
     # Queries +places_rtree+ and +places+ within +bbox+ for +feature_class = 'S'+
-    # records regardless of population.
+    # records matching +SETTLEMENT_STRUCTURE_CODES+.
 # **************************************
     def fetch_spot_rows(conn, bbox)
       sql = ActiveRecord::Base.sanitize_sql_array([
@@ -366,13 +367,15 @@ module Mtaani
             AND r.max_lat >= ?
             AND r.min_lon <= ?
             AND r.max_lon >= ?
-            AND p.feature_class = ?;
+            AND p.feature_class = ?
+            AND p.feature_code IN (?);
         SQL
         bbox[:max_lat],
         bbox[:min_lat],
         bbox[:max_lon],
         bbox[:min_lon],
-        SPOT_CLASS
+        SPOT_CLASS,
+        SETTLEMENT_STRUCTURE_CODES
       ])
 
       conn.select_all(sql).to_a

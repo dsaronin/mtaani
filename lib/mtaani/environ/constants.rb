@@ -195,6 +195,48 @@ module Mtaani
       RAD_TO_DEG               = 180.0 / Math::PI
       FULL_CIRCLE_DEG          = 360.0
 
+      # Mtaani::Classify Rules, Structure Allowlist, Z-Bounds & Lexical Constants
+      CLASSIFICATION_RULES_PATH = File.expand_path("../../../config/location_classification_rules.txt", __dir__).freeze
+
+      SETTLEMENT_STRUCTURE_CODES = %w[
+        ADMF AIRF AIRP BLDG BUSTN CTHSE GOVL HSP HTL
+        LIBR MALL MFG MN MUS OBS OBSR PAL PRT
+        RET RSTN STDM THTR UNIV USGE
+      ].freeze
+
+      Z_POP_BOUNDS = {
+        z_null:    0..0,
+        z_sparse:  1...50_000,
+        z_rural:   50_000...200_000,
+        z_village: 200_000...700_000,
+        z_town:    700_000...2_000_000,
+        z_city:    2_000_000...5_000_000
+      }.freeze
+
+      GEO_TOKENS = {
+        z_tier:    %i[z_null z_sparse z_rural z_village z_town z_city z_metro].freeze,
+        j_horizon: %i[j_null j_sparse j_sheet j_linear j_outward j_edge_in j_edge_out j_central].freeze,
+        x_profile: %i[x_empty x_fringe x_point_core x_sheet_core x_sparse].freeze
+      }.freeze
+
+      RADAR_LEXER_THRESHOLDS = {
+        s5_pos_min_count:       5,
+        j_sparse_max_dens20:    5.0,
+        j_sheet_min_dens20:     200.0,
+        j_linear_min_dens20:    25.0,
+        j_linear_flank_ratio:   0.25,
+        j_outward_max_x_wt:     2,
+        j_edge_min_dens20:      25.0,
+        j_edge_in_min_x_dens20: 100.0,
+        j_edge_in_min_x_wt:     20,
+        j_central_max_j_ratio:  0.40,
+        x_fringe_min_z_cap_pct: 50.0,
+        x_fringe_min_dens10:    500.0,
+        x_point_min_dens5:      500.0,
+        x_point_taper_ratio:    2.5,
+        x_sheet_min_dens5:      100.0
+      }.freeze
+
     end  # module
 
 # *********************************************************
