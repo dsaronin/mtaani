@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# **************************************
 
 require_relative "../lib/mtaani/environ"
 require_relative "../lib/mtaani/database"
@@ -6,12 +7,13 @@ require_relative "../lib/mtaani/geo_tag"
 require_relative "../lib/mtaani/geo_pop"
 require_relative "../lib/mtaani/error"
 require_relative "../db/schema"
+require_relative "models/place"
 
 # **************************************
 module Mtaani
 # **************************************
   # Read-only spatial proximity probe for empirical inspection of the MTAANI
-  # SQLite3 GeoNames database. Queries +places_rtree+ within a Haversine radius
+  # SQLite3 GeoNames database. Queries {Mtaani::Place} within a Haversine radius
   # around a target {Mtaani::GeoTag} and resolves administrative context without
   # synthetic fallbacks.
   #
@@ -28,20 +30,13 @@ module Mtaani
 # **************************************
     include Environ::Coercion
 
-    DEFAULT_RADIUS_KM          = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
-    MAX_ENVELOPE_KM            = Environ::Constants::MAX_ENVELOPE_KM
-    SPOT_PROXY_RADIUS_KM       = Environ::Constants::SPOT_PROXY_RADIUS_KM
-    RADIUS_RANGE               = Environ::Constants::RADIUS_KM_RANGE
-    POP_MATRIX_RADII_KM        = Environ::Constants::POP_MATRIX_RADII_KM
-    SETTLEMENT_STRUCTURE_CODES = Environ::Constants::SETTLEMENT_STRUCTURE_CODES
-    ADMIN_CLASS                = "A"
-    SETTLEMENT_CLASS           = "P"
-    SPOT_CLASS                 = "S"
-    ADMIN_SUBDIVISION_CODES = %w[ADM3 ADM4].freeze
-    POP_ADMIN_CODE          = "ADM3"
-    POP_SETTLEMENT_PREFIX   = "PPL%"
-    HYDRO_CLASS             = "H"
-    STREAM_CODE_PREFIX      = "STM%"
+    DEFAULT_RADIUS_KM       = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
+    MAX_ENVELOPE_KM         = Environ::Constants::MAX_ENVELOPE_KM
+    SPOT_PROXY_RADIUS_KM    = Environ::Constants::SPOT_PROXY_RADIUS_KM
+    RADIUS_RANGE            = Environ::Constants::RADIUS_KM_RANGE
+    POP_MATRIX_RADII_KM     = Environ::Constants::POP_MATRIX_RADII_KM
+    ADMIN_CLASS             = Environ::Constants::ADMIN_CLASS
+    ADMIN_SUBDIVISION_CODES = Environ::Constants::ADMIN_SUBDIVISION_CODES
 
     attr_reader :db_path
 
@@ -69,12 +64,12 @@ module Mtaani
     # @raise [Mtaani::MinorError] if +target_geotag+ or +radius_km+ is invalid
     # @raise [Mtaani::MajorError] if the DB file is missing or invalid
 # **************************************
-    def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
+def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
       target = validate_geotag(target_geotag)
       radius = coerce_radius(radius_km)
 
-      with_connection(:probe) do |conn|
-        rows = fetch_candidates(conn, target.bounding_box(radius))
+      with_connection(:probe) do
+        rows = Mtaani::Place.non_stream_candidates_in_box(target.bounding_box(radius))
         filter_and_sort(rows, target, radius)
       end
     end
@@ -94,8 +89,8 @@ module Mtaani
       target = validate_geotag(target_geotag)
       radii  = normalize_radii(radii_km)
 
-      with_connection(:pop_matrix) do |conn|
-        rows = fetch_pop_rows(conn, target.bounding_box(radii.last))
+      with_connection(:pop_matrix) do
+        rows = Mtaani::Place.populated_in_box(target.bounding_box(radii.last))
         aggregate_pop_matrix(rows, target, radii)
       end
     end
@@ -114,8 +109,8 @@ module Mtaani
       target = validate_geotag(target_geotag)
       radius = coerce_radius(radius_km)
 
-      with_connection(:pop_spatial) do |conn|
-        rows = fetch_pop_rows(conn, target.bounding_box(radius))
+      with_connection(:pop_spatial) do
+        rows = Mtaani::Place.populated_in_box(target.bounding_box(radius))
         build_geo_pops(rows, target, radius)
       end
     end
@@ -135,9 +130,9 @@ module Mtaani
       radius = coerce_radius(radius_km)
       return {} if tags.empty?
 
-      with_connection(:spot_counts_within) do |conn|
+      with_connection(:spot_counts_within) do
         tags.each_with_object({}) do |tag, counts|
-          rows        = fetch_spot_rows(conn, tag.bounding_box(radius))
+          rows        = Mtaani::Place.settlement_spots_in_box(tag.bounding_box(radius))
           counts[tag] = count_within_radius(rows, tag, radius)
         end
       end
@@ -193,61 +188,24 @@ module Mtaani
     end
 
 # **************************************
-    # Queries +places_rtree+ and joins +places+, +admin1_regions+, and
-    # +admin2_divisions+ within the target bounding box.
-# **************************************
-    def fetch_candidates(conn, bbox)
-      sql = ActiveRecord::Base.sanitize_sql_array([<<~SQL, bbox[:max_lat], bbox[:min_lat], bbox[:max_lon], bbox[:min_lon], HYDRO_CLASS, STREAM_CODE_PREFIX])
-        SELECT p.geonameid,
-               p.name,
-               p.feature_class,
-               p.feature_code,
-               p.country_code,
-               p.admin3_code,
-               p.population,
-               p.latitude,
-               p.longitude,
-               p.elevation,
-               a1.name AS admin1_name,
-               a2.name AS admin2_name
-        FROM places_rtree r
-        INNER JOIN places p
-          ON p.geonameid = r.id
-        LEFT JOIN admin1_regions a1
-          ON a1.country_code = p.country_code
-         AND a1.admin1_code = p.admin1_code
-        LEFT JOIN admin2_divisions a2
-          ON a2.country_code = p.country_code
-         AND a2.admin1_code = p.admin1_code
-         AND a2.admin2_code = p.admin2_code
-        WHERE r.min_lat <= ?
-          AND r.max_lat >= ?
-          AND r.min_lon <= ?
-          AND r.max_lon >= ?
-          AND NOT (p.feature_class = ? AND p.feature_code LIKE ?);
-      SQL
-
-      conn.select_all(sql).to_a
-    end
-
 # **************************************
     # Computes exact Haversine distance, filters to +radius_km+, marks ADM3/ADM4
     # records, and sorts ascending by distance then name.
 # **************************************
     def filter_and_sort(rows, target, radius_km)
       matches = []
-      each_within_radius(rows, target, radius_km) do |row, _candidate_tag, dist_km|
+      each_within_radius(rows, target, radius_km) do |place, _candidate_tag, dist_km|
         matches << {
-          is_admin_subdivision: admin_subdivision?(row["feature_class"], row["feature_code"]),
-          name:                 row["name"],
+          is_admin_subdivision: admin_subdivision?(place.feature_class, place.feature_code),
+          name:                 place.name,
           dist_km:              dist_km,
-          elev_m:               row["elevation"]&.to_i,
-          pop:                  row["population"].to_i,
-          code:                 "#{row['feature_class']}#{Environ::Constants::FEATURE_KEY_SEPARATOR}#{row['feature_code']}",
-          admin3:               row["admin3_code"],
-          admin2:               row["admin2_name"],
-          admin1:               row["admin1_name"],
-          country_code:         row["country_code"]
+          elev_m:               place.elevation&.to_i,
+          pop:                  place.population.to_i,
+          code:                 place.item_code,
+          admin3:               place.admin3_code,
+          admin2:               place.admin2_name,
+          admin1:               place.admin1_name,
+          country_code:         place.country_code
         }
       end
 
@@ -275,45 +233,7 @@ module Mtaani
     end
 
 # **************************************
-    # Queries +places_rtree+ and +places+ within +bbox+ for populated +P.PPL*+
-    # and +A.ADM3+ records.
-# **************************************
-    def fetch_pop_rows(conn, bbox)
-      sql = ActiveRecord::Base.sanitize_sql_array([
-        <<~SQL,
-          SELECT p.name,
-                 p.feature_class,
-                 p.population,
-                 p.latitude,
-                 p.longitude
-          FROM places_rtree r
-          INNER JOIN places p
-            ON p.geonameid = r.id
-          WHERE r.min_lat <= ?
-            AND r.max_lat >= ?
-            AND r.min_lon <= ?
-            AND r.max_lon >= ?
-            AND p.population > 0
-            AND (
-              (p.feature_class = ? AND p.feature_code LIKE ?)
-              OR (p.feature_class = ? AND p.feature_code = ?)
-            );
-        SQL
-        bbox[:max_lat],
-        bbox[:min_lat],
-        bbox[:max_lon],
-        bbox[:min_lon],
-        SETTLEMENT_CLASS,
-        POP_SETTLEMENT_PREFIX,
-        ADMIN_CLASS,
-        POP_ADMIN_CODE
-      ])
-
-      conn.select_all(sql).to_a
-    end
-
-# **************************************
-# Buckets Haversine-filtered rows into cumulative radius summaries.
+    # Buckets Haversine-filtered rows into cumulative radius summaries.
 # **************************************
     def aggregate_pop_matrix(rows, target, radii)
       buckets = radii.map do |radius|
@@ -328,18 +248,17 @@ module Mtaani
         }
       end
 
-      each_within_radius(rows, target, radii.last) do |row, _candidate_tag, dist_km|
-        pop     = row["population"].to_i
-        f_class = row["feature_class"]
-        anchor  = "#{row['name']} (#{format('%.2f', dist_km)} km)"
+      each_within_radius(rows, target, radii.last) do |place, _candidate_tag, dist_km|
+        pop    = place.population.to_i
+        anchor = "#{place.name} (#{format('%.2f', dist_km)} km)"
 
         buckets.each do |bucket|
           next unless dist_km <= bucket[:radius_km]
 
           bucket[:rows_with_pop] += 1
           bucket[:total_pop]     += pop
-          bucket[:p_pop]         += pop if f_class == SETTLEMENT_CLASS
-          bucket[:a_pop]         += pop if f_class == ADMIN_CLASS
+          bucket[:p_pop]         += pop if place.populated?
+          bucket[:a_pop]         += pop if place.feature_class == ADMIN_CLASS
 
           if pop > bucket[:max_pop]
             bucket[:max_pop]    = pop
@@ -352,49 +271,19 @@ module Mtaani
     end
 
 # **************************************
-    # Queries +places_rtree+ and +places+ within +bbox+ for +feature_class = 'S'+
-    # records matching +SETTLEMENT_STRUCTURE_CODES+.
-# **************************************
-    def fetch_spot_rows(conn, bbox)
-      sql = ActiveRecord::Base.sanitize_sql_array([
-        <<~SQL,
-          SELECT p.latitude,
-                 p.longitude
-          FROM places_rtree r
-          INNER JOIN places p
-            ON p.geonameid = r.id
-          WHERE r.min_lat <= ?
-            AND r.max_lat >= ?
-            AND r.min_lon <= ?
-            AND r.max_lon >= ?
-            AND p.feature_class = ?
-            AND p.feature_code IN (?);
-        SQL
-        bbox[:max_lat],
-        bbox[:min_lat],
-        bbox[:max_lon],
-        bbox[:min_lon],
-        SPOT_CLASS,
-        SETTLEMENT_STRUCTURE_CODES
-      ])
-
-      conn.select_all(sql).to_a
-    end
-
-# **************************************
     # Filters candidate rows by exact Haversine +radius_km+ and maps them into
     # immutable {Mtaani::GeoPop} instances preserving +name+.
 # **************************************
     def build_geo_pops(rows, target, radius_km)
       pops = []
-      each_within_radius(rows, target, radius_km) do |row, candidate_tag, _dist_km|
-        pops << GeoPop.new(name: row["name"], geotag: candidate_tag, population: row["population"].to_i)
+      each_within_radius(rows, target, radius_km) do |place, candidate_tag, _dist_km|
+        pops << GeoPop.new(name: place.name, geotag: candidate_tag, population: place.population.to_i)
       end
       pops
     end
 
 # **************************************
-    # Counts SQL rows falling within exact Haversine +radius_km+ of +target+.
+    # Counts {Mtaani::Place} records falling within exact Haversine +radius_km+ of +target+.
 # **************************************
     def count_within_radius(rows, target, radius_km)
       count = 0
@@ -403,16 +292,16 @@ module Mtaani
     end
 
 # **************************************
-    # Constructs a {Mtaani::GeoTag} for each SQL row, filters by great-circle
-    # Haversine +max_radius_km+, and yields +[row, candidate_tag, dist_km]+.
+    # Evaluates {Mtaani::Place#geotag}, filters by great-circle Haversine
+    # +max_radius_km+, and yields +[place, candidate_tag, dist_km]+.
 # **************************************
     def each_within_radius(rows, target, max_radius_km)
-      rows.each do |row|
-        candidate_tag = GeoTag.new(lat: row["latitude"].to_f, lon: row["longitude"].to_f)
+      rows.each do |place|
+        candidate_tag = place.geotag
         dist_km       = target.distance_to(candidate_tag)
         next if dist_km > max_radius_km
 
-        yield row, candidate_tag, dist_km
+        yield place, candidate_tag, dist_km
       end
     end
 

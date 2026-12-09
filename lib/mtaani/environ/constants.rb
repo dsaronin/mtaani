@@ -11,8 +11,15 @@ module Mtaani
       MIN_POLAR_COS_LAT    = 0.01
       DISTANCE_DECIMALS    = 2
       DEG_TO_RAD           = Math::PI / 180.0
-      POPULATED_CLASS      = "P"
-      PPLX_CODE            = "PPLX"
+      POPULATED_CLASS         = "P"
+      PPLX_CODE               = "PPLX"
+      ADMIN_CLASS             = "A"
+      SPOT_CLASS              = "S"
+      HYDRO_CLASS             = "H"
+      POP_ADMIN_CODE          = "ADM3"
+      POP_SETTLEMENT_PREFIX   = "PPL%"
+      STREAM_CODE_PREFIX      = "STM%"
+      ADMIN_SUBDIVISION_CODES = %w[ADM3 ADM4].freeze
 
       # Validation Ranges
       LAT_RANGE            = (-90.0..90.0).freeze

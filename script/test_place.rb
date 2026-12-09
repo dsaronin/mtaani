@@ -61,7 +61,43 @@ begin
     ),
     "Place#to_place_data preserves all fields accurately"
   )
-  puts "PASS [Place#to_place_data]: persistence round-trip, #populated?, #geotag, #item_code, and PlaceData projection verified"
+puts "PASS [Place#to_place_data]: persistence round-trip, #populated?, #geotag, #item_code, and PlaceData projection verified"
+
+  # 3. R*Tree spatial query class methods (populated_in_box, settlement_spots_in_box, non_stream_candidates_in_box)
+  conn = Mtaani::Database.connection
+  conn.execute("INSERT INTO admin1_regions (code, country_code, admin1_code, name) VALUES ('US.CA', 'US', 'CA', 'California');")
+  conn.execute("INSERT INTO admin2_divisions (code, country_code, admin1_code, admin2_code, name) VALUES ('US.CA.017', 'US', 'CA', '017', 'El Dorado County');")
+
+  fixtures = [
+    [5364112, "Kyburz", "P", "PPL", 4, 90, "US", "CA", "017", 167, 38.77408, -120.29631],
+    [9000001, "Kyburz Division", "A", "ADM3", 5, 45, "US", "CA", "017", 500, 38.77500, -120.29700],
+    [9000002, "Kyburz Post", "S", "BLDG", 2, 0, "US", "CA", "017", 0, 38.77420, -120.29650],
+    [9000003, "American River", "H", "STM", 3, 0, "US", "CA", "017", 0, 38.77450, -120.29600]
+  ]
+  fixtures.each do |id, name, f_class, f_code, dom, wt, cc, a1, a2, pop, lat, lon|
+    conn.execute(<<~SQL)
+      INSERT OR REPLACE INTO places (geonameid, name, feature_class, feature_code, domain, subtype_weight, country_code, admin1_code, admin2_code, population, latitude, longitude)
+      VALUES (#{id}, #{conn.quote(name)}, '#{f_class}', '#{f_code}', #{dom}, #{wt}, '#{cc}', '#{a1}', '#{a2}', #{pop}, #{lat}, #{lon});
+    SQL
+    conn.execute(<<~SQL)
+      INSERT OR REPLACE INTO places_rtree (id, min_lat, max_lat, min_lon, max_lon)
+      VALUES (#{id}, #{lat}, #{lat}, #{lon}, #{lon});
+    SQL
+  end
+
+  bbox = GeoTag.new(lat: 38.77408, lon: -120.29631).bounding_box(5.0)
+
+  pop_rows = Place.populated_in_box(bbox)
+  assert(pop_rows.map(&:name).sort == ["Kyburz", "Kyburz Division"], "populated_in_box returns P.PPL* and A.ADM3 with pop > 0")
+
+  spot_rows = Place.settlement_spots_in_box(bbox)
+  assert(spot_rows.size == 1, "settlement_spots_in_box returns matching S.* structure rows")
+
+  cand_rows = Place.non_stream_candidates_in_box(bbox)
+  assert(cand_rows.map(&:name).sort == ["Kyburz", "Kyburz Division", "Kyburz Post"], "non_stream_candidates_in_box excludes H.STM")
+  kyburz_cand = cand_rows.find { |r| r.name == "Kyburz" }
+  assert(kyburz_cand.admin1_name == "California" && kyburz_cand.admin2_name == "El Dorado County", "non_stream_candidates_in_box joins admin1/admin2 names")
+  puts "PASS [Place spatial queries]: populated_in_box, settlement_spots_in_box, and non_stream_candidates_in_box verified"
 ensure
   Mtaani::Database.disconnect!
 end
