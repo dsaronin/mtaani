@@ -2,9 +2,7 @@
 # Precedence: ENV (MTAANI_*) -> config/mtaani.yml -> Environ::Constants::DEFAULT_*
 
 precision: 3
-granularity: population
 format: short
-noise_filter: 2
 include_pplx: true
 local_radius_km: 15.0
 feature_radius_km: 5.0

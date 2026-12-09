@@ -58,15 +58,6 @@ module Mtaani
         sym
       end
 
-      def coerce_noise_filter(val, error_class: Mtaani::MajorError)
-        str = val.to_s.strip.downcase
-        if Constants::NOISE_TIER_BY_KEY.key?(str.to_sym)
-          Constants::NOISE_TIER_BY_KEY[str.to_sym]
-        else
-          coerce_int(val, Constants::NOISE_TIER_RANGE, :noise_filter, error_class: error_class)
-        end
-      end
-
 # ****************************************************
     end  # module 
   end  # class

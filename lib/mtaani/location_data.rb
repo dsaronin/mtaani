@@ -23,9 +23,7 @@ module Mtaani
     :target_geotag,
     :raw_geotag,
     :precision,
-    :granularity,
     :format,
-    :noise_filter,
     :include_pplx,
     :local_radius_km,
     :feature_radius_km,
@@ -38,9 +36,7 @@ module Mtaani
       target_geotag:,
       raw_geotag:,
       precision:,
-      granularity:,
       format:,
-      noise_filter:,
       include_pplx:,
       local_radius_km:,
       feature_radius_km:,
@@ -51,9 +47,7 @@ module Mtaani
         target_geotag: target_geotag,
         raw_geotag: raw_geotag,
         precision: precision,
-        granularity: granularity,
         format: format,
-        noise_filter: noise_filter,
         include_pplx: include_pplx,
         local_radius_km: local_radius_km,
         feature_radius_km: feature_radius_km,
@@ -79,9 +73,7 @@ module Mtaani
       raw_tag           = GeoTag.new_from_raw(params[:lat], params[:lon])
       precision         = resolve_int(params, :precision, defaults.precision, Environ::Constants::PRECISION_RANGE, err)
       target_tag        = raw_tag.round(precision)
-      granularity       = resolve_enum(params, :granularity, defaults.granularity, Environ::Constants::GRANULARITY_MODES, err)
       fmt               = resolve_enum(params, :format, defaults.format, Environ::Constants::FORMAT_MODES, err)
-      noise_filter      = resolve_noise_filter(params, defaults.noise_filter, err)
       include_pplx      = resolve_bool(params, :include_pplx, defaults.include_pplx, err)
       local_radius_km   = resolve_float(params, :local_radius_km, defaults.local_radius_km, Environ::Constants::RADIUS_KM_RANGE, err)
       feature_radius_km = resolve_float(params, :feature_radius_km, defaults.feature_radius_km, Environ::Constants::RADIUS_KM_RANGE, err)
@@ -91,9 +83,7 @@ module Mtaani
         target_geotag: target_tag,
         raw_geotag: raw_tag,
         precision: precision,
-        granularity: granularity,
         format: fmt,
-        noise_filter: noise_filter,
         include_pplx: include_pplx,
         local_radius_km: local_radius_km,
         feature_radius_km: feature_radius_km,
@@ -141,12 +131,6 @@ module Mtaani
       coerce_enum(params[key], allowed, key, error_class: error_class)
     end
 
-    def self.resolve_noise_filter(params, default, error_class)
-      return default unless present_value?(params, key = :noise_filter)
-
-      coerce_noise_filter(params[key], error_class: error_class)
-    end
-
     # Deterministic spatial-cell key delegated to +target_geotag+ at +precision+.
     def cache_key
       target_geotag.cache_key(precision)
@@ -161,7 +145,6 @@ module Mtaani
     end
 
     def to_s
-      tier_label = Environ::Constants::NOISE_TIERS.dig(noise_filter, :label) || noise_filter.to_s
       [
         "MTAANI Location Query",
         "---------------------",
@@ -169,9 +152,7 @@ module Mtaani
         Kernel.format("%-20s %s", "raw_geotag:", raw_geotag),
         Kernel.format("%-20s %s", "target_geotag:", target_geotag),
         Kernel.format("%-20s %s", "precision:", precision),
-        Kernel.format("%-20s %s", "granularity:", granularity),
         Kernel.format("%-20s %s", "format:", self.format),
-        Kernel.format("%-20s %s (%s)", "noise_filter:", noise_filter, tier_label),
         Kernel.format("%-20s %s", "include_pplx:", include_pplx),
         Kernel.format("%-20s %.1f km", "local_radius_km:", local_radius_km),
         Kernel.format("%-20s %.1f km", "feature_radius_km:", feature_radius_km),

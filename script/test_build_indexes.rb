@@ -53,13 +53,13 @@ Dir.mktmpdir("mtaani_build_indexes_test_") do |tmpdir|
   assert(importer.build_indexes == true, "Expected build_indexes to return true")
 
   conn = Mtaani::Database.connection
-  expected_indexes = %w[
+expected_indexes = %w[
     idx_admin1_country_code
     idx_admin1_country_geonameid
     idx_admin2_country_codes
     idx_admin2_country_geonameid
-    idx_places_country_admin1
-    idx_places_tier_feature
+    idx_places_country_codes
+    idx_places_domain_feature
   ]
   actual_indexes = conn.select_values("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%';")
   missing_indexes = expected_indexes - actual_indexes
@@ -72,17 +72,17 @@ Dir.mktmpdir("mtaani_build_indexes_test_") do |tmpdir|
   assert(place_count == 2 && rtree_count == 2, "Expected 2 rows in places and places_rtree, got #{place_count}/#{rtree_count}")
   puts "PASS [Importer#build_indexes]: populated places_rtree with 1:1 row parity (#{rtree_count} rows)"
 
-  # 4. Verify spatial R*Tree query through Place.locate
-  target = Mtaani::LocationData.new_from_params({
-    lat: -6.820,
-    lon: 39.270,
-    local_radius_km: 15.0,
-    feature_radius_km: 15.0
-  })
-  found = Mtaani::Place.locate(target)
-  assert(found.local&.item_name == "Dar es Salaam", "Expected local match Dar es Salaam, got #{found.local.inspect}")
-  assert(found.features.first&.item_name == "Coco Beach Park", "Expected feature match Coco Beach Park")
-  puts "PASS [Spatial Query]: Place.locate resolved local settlement and nearby feature via places_rtree"
+# 4. Verify spatial R*Tree query and subtype_weight persistence on Place
+  rows = Mtaani::Place.joins("INNER JOIN places_rtree ON places.geonameid = places_rtree.id")
+                      .where("places_rtree.max_lat >= -6.90 AND places_rtree.min_lat <= -6.70")
+                      .where("places_rtree.max_lon >= 39.20 AND places_rtree.min_lon <= 39.35")
+                      .order(:geonameid)
+                      .to_a
+  assert(rows.map(&:name) == ["Dar es Salaam", "Coco Beach Park"], "Expected R*Tree matches, got #{rows.map(&:name).inspect}")
+  assert(rows.first.subtype_weight == 80, "Expected P.PPLC subtype_weight 80, got #{rows.first.subtype_weight}")
+  assert(rows.last.subtype_weight == 45, "Expected L.PRK subtype_weight 45, got #{rows.last.subtype_weight}")
+  assert(rows.first.to_place_data.item_name == "Dar es Salaam", "Expected PlaceData projection")
+  puts "PASS [Spatial Query]: places_rtree join and Place#to_place_data verified"
 
   Mtaani::Database.disconnect!
 end

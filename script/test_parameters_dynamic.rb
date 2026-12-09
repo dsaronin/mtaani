@@ -16,23 +16,23 @@ puts "PASS: Missing YAML falls back to Constants::DEFAULT_*"
 
 # 2. YAML overrides defaults, and ENV overrides YAML
 Tempfile.create(["mtaani_test_", ".yml"]) do |f|
-  f.write("precision: 4\nlocal_radius_km: 25.5\nnoise_filter: notable\ninclude_pplx: false\n")
+  f.write("precision: 4\nlocal_radius_km: 25.5\nformat: long\ninclude_pplx: false\n")
   f.flush
 
   from_yaml = Parameters.load(yaml_path: f.path, env: {})
   raise "YAML precision mismatch" unless from_yaml.precision == 4
   raise "YAML radius mismatch" unless from_yaml.local_radius_km == 25.5
-  raise "YAML noise_filter label mismatch" unless from_yaml.noise_filter == 3
+  raise "YAML format mismatch" unless from_yaml.format == :long
   raise "YAML include_pplx mismatch" unless from_yaml.include_pplx == false
   puts "PASS: YAML overrides Constants::DEFAULT_*"
 
   from_env = Parameters.load(
     yaml_path: f.path,
-    env: { "MTAANI_PRECISION" => "5", "MTAANI_CACHE_CAPACITY" => "42", "MTAANI_GRANULARITY" => "landmark" }
+    env: { "MTAANI_PRECISION" => "5", "MTAANI_CACHE_CAPACITY" => "42", "MTAANI_FORMAT" => "full" }
   )
   raise "ENV precision override failed" unless from_env.precision == 5
   raise "ENV cache_capacity override failed" unless from_env.cache_capacity == 42
-  raise "ENV granularity override failed" unless from_env.granularity == :landmark
+  raise "ENV format override failed" unless from_env.format == :full
   raise "YAML value not preserved when ENV unset" unless from_env.local_radius_km == 25.5
   puts "PASS: ENV overrides YAML while preserving non-overridden YAML keys"
 end

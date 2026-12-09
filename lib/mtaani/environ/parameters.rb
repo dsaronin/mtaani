@@ -12,11 +12,9 @@ module Mtaani
 # ***************************************************
 
 
-    Parameters = Data.define(
+Parameters = Data.define(
       :precision,
-      :granularity,
       :format,
-      :noise_filter,
       :include_pplx,
       :local_radius_km,
       :feature_radius_km,
@@ -28,9 +26,7 @@ module Mtaani
       def self.from_defaults
         new(
           precision: Constants::DEFAULT_PRECISION,
-          granularity: Constants::DEFAULT_GRANULARITY,
           format: Constants::DEFAULT_FORMAT,
-          noise_filter: Constants::DEFAULT_NOISE_FILTER,
           include_pplx: Constants::DEFAULT_INCLUDE_PPLX,
           local_radius_km: Constants::DEFAULT_LOCAL_RADIUS_KM,
           feature_radius_km: Constants::DEFAULT_FEATURE_RADIUS_KM,
@@ -44,9 +40,7 @@ module Mtaani
         err  = Mtaani::MajorError
 
         precision         = coerce_int(pick(:precision, "MTAANI_PRECISION", yaml, env, Constants::DEFAULT_PRECISION), Constants::PRECISION_RANGE, :precision, error_class: err)
-        granularity       = coerce_enum(pick(:granularity, "MTAANI_GRANULARITY", yaml, env, Constants::DEFAULT_GRANULARITY), Constants::GRANULARITY_MODES, :granularity, error_class: err)
         fmt               = coerce_enum(pick(:format, "MTAANI_FORMAT", yaml, env, Constants::DEFAULT_FORMAT), Constants::FORMAT_MODES, :format, error_class: err)
-        noise_filter      = coerce_noise_filter(pick(:noise_filter, "MTAANI_NOISE_FILTER", yaml, env, Constants::DEFAULT_NOISE_FILTER), error_class: err)
         include_pplx      = coerce_bool(pick(:include_pplx, "MTAANI_INCLUDE_PPLX", yaml, env, Constants::DEFAULT_INCLUDE_PPLX), :include_pplx, error_class: err)
         local_radius_km   = coerce_float(pick(:local_radius_km, "MTAANI_LOCAL_RADIUS_KM", yaml, env, Constants::DEFAULT_LOCAL_RADIUS_KM), Constants::RADIUS_KM_RANGE, :local_radius_km, error_class: err)
         feature_radius_km = coerce_float(pick(:feature_radius_km, "MTAANI_FEATURE_RADIUS_KM", yaml, env, Constants::DEFAULT_FEATURE_RADIUS_KM), Constants::RADIUS_KM_RANGE, :feature_radius_km, error_class: err)
@@ -55,9 +49,7 @@ module Mtaani
 
         new(
           precision: precision,
-          granularity: granularity,
           format: fmt,
-          noise_filter: noise_filter,
           include_pplx: include_pplx,
           local_radius_km: local_radius_km,
           feature_radius_km: feature_radius_km,
@@ -84,14 +76,11 @@ module Mtaani
       end
 
       def to_s
-        tier_label = Constants::NOISE_TIERS.dig(noise_filter, :label) || noise_filter.to_s
         [
           "MTAANI Runtime Parameters",
           "-------------------------",
           Kernel.format("%-20s %s", "precision:", precision),
-          Kernel.format("%-20s %s", "granularity:", granularity),
           Kernel.format("%-20s %s", "format:", self.format),
-          Kernel.format("%-20s %s (%s)", "noise_filter:", noise_filter, tier_label),
           Kernel.format("%-20s %s", "include_pplx:", include_pplx),
           Kernel.format("%-20s %.1f km", "local_radius_km:", local_radius_km),
           Kernel.format("%-20s %.1f km", "feature_radius_km:", feature_radius_km),

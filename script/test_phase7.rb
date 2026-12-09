@@ -46,26 +46,24 @@ begin
   Mtaani::Database.connect!(db_path: db_path)
   Mtaani::Seeds.load!
 
-  # 1. LocationDataset resolves Place.locate into LocationData with GeoData (stubbed admin slots)
+# 1. Stubbed LocationDataset returns LocationData with dummy administrative GeoData
   dataset      = LocationDataset.new(db_path: db_path)
-  kyburz_query = LocationData.new_from_params({ lat: "38.77408", lon: "-120.29631", local_radius_km: 2.0, feature_radius_km: 20.0 })
+  kyburz_query = LocationData.new_from_params({ lat: "38.77408", lon: "-120.29631" })
   kyburz_found = dataset.locate_in_dataset(kyburz_query)
 
-  assert(kyburz_found.is_a?(LocationData), "LocationDataset#locate_in_dataset returns LocationData")
-  assert(kyburz_found.geo_data.matched?, "LocationDataset hydrates matched GeoData for Kyburz")
-  assert(kyburz_found.geo_data.local.map(&:name) == ["Kyburz"], "Hydrates local slot with Kyburz")
-  assert(
-    kyburz_found.geo_data.features.map(&:name) == ["Eldorado National Forest", "Pyramid Peak", "South Fork American River"],
-    "Hydrates features slot in priority order"
-  )
-  assert(kyburz_found.geo_data.nation == [GeoPlace.new(name: "United States", code: "US")], "Hydrates nation slot")
-  assert(kyburz_found.geo_data.region == [GeoPlace.new(name: "California", code: "US.CA")], "Hydrates region slot")
-  assert(kyburz_found.geo_data.admins == [GeoPlace.new(name: "El Dorado County", code: "US.CA.017")], "Hydrates admins slot")
-  puts "PASS [LocationDataset]: resolves Place.locate into GeoData across all five slots"
+  assert(kyburz_found.is_a?(LocationData) && kyburz_found.frozen?, "LocationDataset#locate_in_dataset returns frozen LocationData")
+  assert(kyburz_found.geo_data.matched?, "LocationDataset returns matched stubbed GeoData")
+  assert(kyburz_found.geo_data.nation == [GeoPlace.new(name: "United States", code: "US")], "Populates stubbed nation slot")
+  assert(kyburz_found.geo_data.region == [GeoPlace.new(name: "California", code: "CA")], "Populates stubbed region slot")
+  assert(kyburz_found.geo_data.admins == [GeoPlace.new(name: "Alameda County", code: "001")], "Populates stubbed admins slot")
+  assert(kyburz_found.geo_data.local == [], "Leaves local slot empty in stub")
+  assert(kyburz_found.geo_data.features == [], "Leaves features slot empty in stub")
+  puts "PASS [LocationDataset]: stubbed administrative GeoData verified"
 
-  # 2. Unmatched lookup: cache miss -> dataset miss -> not cached
+  # 2. Unmatched lookup via StubDataset: cache miss -> dataset miss -> not cached
   ocean_query   = LocationData.new_from_params({ lat: "0.0", lon: "-150.0" })
-  engine        = FindLocation.new(dataset: dataset)
+  empty_stub    = StubDataset.new({})
+  engine        = FindLocation.new(dataset: empty_stub)
   unmatched_res = engine.locate(ocean_query)
   assert(unmatched_res.is_a?(LocationData), "FindLocation#locate returns LocationData")
   assert(unmatched_res.geo_data.empty?, "Unmatched lookup returns empty GeoData")

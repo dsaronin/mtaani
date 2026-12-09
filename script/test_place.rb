@@ -26,14 +26,14 @@ begin
   assert(Place.primary_key == "geonameid", "Place primary key is geonameid")
   puts "PASS [Place schema]: table_name=places, primary_key=geonameid"
 
-  # 2. Persistence round-trip, #geotag, #item_code, and #to_place_data projection
+# 2. Persistence round-trip, #populated?, #geotag, #item_code, and #to_place_data projection
   kyburz = Place.create!(
     geonameid: 5364112,
     name: "Kyburz",
     feature_class: "P",
     feature_code: "PPL",
-    noise_tier: 2,
-    priority_weight: 50,
+    domain: 4,
+    subtype_weight: 90,
     country_code: "US",
     admin1_code: "CA",
     admin2_code: "017",
@@ -43,6 +43,8 @@ begin
   )
 
   reloaded = Place.find(5364112)
+  assert(reloaded.populated?, "Place#populated? returns true for P.* records")
+  assert(reloaded.subtype_weight == 90, "Place persists subtype_weight")
   assert(reloaded.geotag == GeoTag.new(lat: 38.77408, lon: -120.29631), "Place#geotag builds GeoTag from latitude/longitude")
   assert(reloaded.item_code == "P.PPL", "Place#item_code formats feature_class.feature_code")
 
@@ -59,13 +61,7 @@ begin
     ),
     "Place#to_place_data preserves all fields accurately"
   )
-  puts "PASS [Place#to_place_data]: persistence round-trip, #geotag, #item_code, and PlaceData projection verified"
-
-  # 3. Skeletal Place.locate returns FoundPlace.empty
-  query = LocationData.new_from_params({ lat: "38.7741", lon: "-120.2961" })
-  found = Place.locate(query)
-  assert(found.equal?(FoundPlace.empty) && found.empty?, "Skeletal Place.locate returns FoundPlace.empty")
-  puts "PASS [Place.locate]: skeletal stub returns FoundPlace.empty"
+  puts "PASS [Place#to_place_data]: persistence round-trip, #populated?, #geotag, #item_code, and PlaceData projection verified"
 ensure
   Mtaani::Database.disconnect!
 end

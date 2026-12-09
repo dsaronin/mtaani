@@ -41,15 +41,15 @@ begin
   assert(Mtaani::Schema.verify!(conn) == true, "Schema.verify! passes all tables and integrity_check")
   puts "PASS [Schema.create_all!]: all 5 tables, B-tree indexes, and places_rtree verified"
 
-  # 3. Verify expected B-tree indexes
+# 3. Verify expected B-tree indexes
   indexes = conn.select_values("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%';")
   expected_indexes = %w[
     idx_admin1_country_code
     idx_admin1_country_geonameid
     idx_admin2_country_codes
     idx_admin2_country_geonameid
-    idx_places_country_admin1
-    idx_places_tier_feature
+    idx_places_country_codes
+    idx_places_domain_feature
   ]
   missing_indexes = expected_indexes - indexes
   assert(missing_indexes.empty?, "Missing expected B-tree indexes: #{missing_indexes.join(', ')}")
@@ -57,8 +57,8 @@ begin
 
   # 4. Verify R*Tree spatial insert & bounding-box query
   conn.execute(<<~SQL)
-    INSERT INTO places (geonameid, name, feature_class, feature_code, noise_tier, priority_weight, country_code, admin1_code, admin2_code, population, latitude, longitude)
-    VALUES (160263, 'Dar es Salaam', 'P', 'PPLA', 2, 100, 'TZ', '23', '0702', 5383728, -6.82349, 39.26951);
+    INSERT INTO places (geonameid, name, feature_class, feature_code, domain, subtype_weight, country_code, admin1_code, admin2_code, population, latitude, longitude)
+    VALUES (160263, 'Dar es Salaam', 'P', 'PPLA', 4, 70, 'TZ', '23', '0702', 5383728, -6.82349, 39.26951);
   SQL
   conn.execute("INSERT INTO places_rtree (id, min_lat, max_lat, min_lon, max_lon) VALUES (160263, -6.82349, -6.82349, 39.26951, 39.26951);")
 

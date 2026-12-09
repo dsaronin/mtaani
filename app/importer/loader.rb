@@ -48,7 +48,7 @@ module Mtaani
       FEATURE_CODE_COLS = Environ::GEONAMES_FEATURE_CODE_COLS
 
       PLACE_INSERT_COLUMNS = %w[
-        geonameid name feature_class feature_code domain
+        geonameid name feature_class feature_code domain subtype_weight
         country_code admin1_code admin2_code admin3_code
         population popularity_count latitude longitude elevation
       ].freeze
@@ -264,12 +264,16 @@ module Mtaani
         f_class, f_code, country_code = extract_classification(cols)
         return nil unless f_class && f_code
 
-        domain = Environ::Weightings.domain_tier_for(f_class)
-        n_key  = composite_feature_key(f_class, f_code)
+        domain           = Environ::Weightings.domain_tier_for(f_class)
+        n_key            = composite_feature_key(f_class, f_code)
         popularity_count = count_alternate_names(cols[PLACE_COLS[:alternate_names]])
         return nil unless admit_place?(n_key, domain, popularity_count, cols)
 
-        assemble_place_tuple(cols, geonameid, name, f_class, f_code, domain, country_code, popularity_count, coords)
+        subtype_weight = Environ::Weightings::SUBTYPE_WEIGHTS.fetch(n_key, 0)
+        assemble_place_tuple(
+          cols, geonameid, name, f_class, f_code, domain, subtype_weight,
+          country_code, popularity_count, coords
+        )
       end
 
 # **************************************
@@ -313,9 +317,9 @@ module Mtaani
       end
 
 # **************************************
-      # Builds the 14-element SQLite insert array for an admitted place record.
+      # Builds the 15-element SQLite insert array for an admitted place record.
 # **************************************
-      def assemble_place_tuple(cols, geonameid, name, f_class, f_code, domain, country_code, popularity_count, coords)
+      def assemble_place_tuple(cols, geonameid, name, f_class, f_code, domain, subtype_weight, country_code, popularity_count, coords)
         admin1_code = normalize_optional_code(cols[PLACE_COLS[:admin1_code]])
         admin2_code = normalize_optional_code(cols[PLACE_COLS[:admin2_code]])
         admin3_code = normalize_optional_code(cols[PLACE_COLS[:admin3_code]])
@@ -324,7 +328,7 @@ module Mtaani
         lat, lon    = coords
 
         [
-          geonameid, name, f_class, f_code, domain,
+          geonameid, name, f_class, f_code, domain, subtype_weight,
           country_code, admin1_code, admin2_code, admin3_code,
           population, popularity_count, lat, lon, elevation
         ]

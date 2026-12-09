@@ -12,7 +12,7 @@ params = env.parameters
 raise "Parameters must be frozen Data value object" unless params.frozen? && params.is_a?(Data)
 raise "Parameters#to_h mismatch" unless params.to_h[:precision] == Mtaani::Environ::DEFAULT_PRECISION
 raise "Parameters#to_s missing header" unless params.to_s.include?("MTAANI Runtime Parameters")
-raise "Parameters#to_s missing noise tier label" unless params.to_s.include?("2 (standard)")
+raise "Parameters#to_s missing format line" unless params.to_s.include?("format:              short")
 puts "PASS: Static Parameters value object verified (#to_h and #to_s)"
 
 base = "http://#{env.host}:#{env.port}"

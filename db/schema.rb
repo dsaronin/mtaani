@@ -70,6 +70,7 @@ module Mtaani
           feature_class    TEXT NOT NULL,
           feature_code     TEXT NOT NULL,
           domain           INTEGER NOT NULL,
+          subtype_weight   INTEGER NOT NULL DEFAULT 0,
           country_code     TEXT NOT NULL,
           admin1_code      TEXT,
           admin2_code      TEXT,

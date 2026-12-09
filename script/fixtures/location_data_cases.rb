@@ -16,9 +16,7 @@ module LocationDataCases
         raw_geotag: Mtaani::GeoTag.new(lat: 38.774182, lon: -120.296419),
         target_geotag: Mtaani::GeoTag.new(lat: 38.774, lon: -120.296),
         precision: 3,
-        granularity: :population,
         format: :short,
-        noise_filter: 2,
         include_pplx: true,
         local_radius_km: 15.0,
         feature_radius_km: 5.0,
@@ -32,9 +30,7 @@ module LocationDataCases
         "lat" => "-6.792354",
         "lon" => "39.208328",
         "precision" => "4",
-        "granularity" => "landmark",
         "format" => "short",
-        "noise_filter" => "notable",
         "include_pplx" => "false",
         "local_radius_km" => "22.5",
         "feature_radius_km" => "8.0",
@@ -44,9 +40,7 @@ module LocationDataCases
         raw_geotag: Mtaani::GeoTag.new(lat: -6.792354, lon: 39.208328),
         target_geotag: Mtaani::GeoTag.new(lat: -6.7924, lon: 39.2083),
         precision: 4,
-        granularity: :landmark,
         format: :short,
-        noise_filter: 3,
         include_pplx: false,
         local_radius_km: 22.5,
         feature_radius_km: 8.0,
@@ -152,21 +146,9 @@ module LocationDataCases
       http: true
     },
     {
-      label: "invalid granularity enum",
-      params: { lat: "38.774", lon: "-120.296", granularity: "galaxy" },
-      error_match: "Invalid granularity",
-      http: true
-    },
-    {
       label: "invalid format enum",
       params: { lat: "38.774", lon: "-120.296", format: "xml" },
       error_match: "Invalid format",
-      http: true
-    },
-    {
-      label: "invalid noise_filter token",
-      params: { lat: "38.774", lon: "-120.296", noise_filter: "loud" },
-      error_match: "noise_filter",
       http: true
     },
     {

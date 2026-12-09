@@ -143,21 +143,6 @@ module Mtaani
         "R.JCT"   => 18
       }.freeze
 
-      # Class-Level & Global Fallback Weights
-      CLASS_DEFAULT_WEIGHTS = {
-        "A" => 20,
-        "P" => 30,
-        "H" => 25,
-        "L" => 25,
-        "S" => 15,
-        "T" => 25,
-        "R" => 15,
-        "V" => 10,
-        "U" => 10
-      }.freeze
-
-      DEFAULT_SUBTYPE_WEIGHT = 5
-
       # District & Settlement Sub-Types for seeding WHITELIST
       SEED_WHITELIST_CODES = %w[
         A.ADM3
@@ -321,14 +306,6 @@ module Mtaani
 
       def self.domain_key_for(feature_class)
         FEATURE_CLASS_DOMAINS.fetch(feature_class.to_s.upcase, :irrelevant)
-      end
-
-      def self.subtype_weight_for(feature_class, feature_code)
-        fclass = feature_class.to_s.upcase
-        fcode  = feature_code.to_s.upcase
-        SUBTYPE_WEIGHTS.fetch("#{fclass}.#{fcode}") do
-          CLASS_DEFAULT_WEIGHTS.fetch(fclass, DEFAULT_SUBTYPE_WEIGHT)
-        end
       end
 
     end  # module

@@ -94,18 +94,16 @@ module Mtaani
       end
     end
 
-    def upsert_feature_codes!(conn, rows)
+def upsert_feature_codes!(conn, rows)
       rows.each do |row|
         sql = ActiveRecord::Base.sanitize_sql_array([
           "INSERT OR REPLACE INTO feature_codes " \
-          "(code, feature_class, feature_code, name, noise_tier, priority_weight) " \
-          "VALUES (?, ?, ?, ?, ?, ?);",
+          "(code, feature_class, feature_code, name) " \
+          "VALUES (?, ?, ?, ?);",
           row.fetch("code"),
           row.fetch("feature_class"),
           row.fetch("feature_code"),
-          row.fetch("name"),
-          row.fetch("noise_tier"),
-          row.fetch("priority_weight")
+          row.fetch("name")
         ])
         conn.execute(sql)
       end
@@ -114,20 +112,25 @@ module Mtaani
     def upsert_places!(conn, rows)
       rows.each do |row|
         geonameid = row.fetch("geonameid")
+        f_class   = row.fetch("feature_class")
+        f_code    = row.fetch("feature_code")
+        n_key     = "#{f_class}.#{f_code}"
+        domain    = row.fetch("domain") { Environ::Weightings.domain_tier_for(f_class) }
+        weight    = row.fetch("subtype_weight") { Environ::Weightings::SUBTYPE_WEIGHTS.fetch(n_key, 0) }
         lat       = row.fetch("latitude").to_f
         lon       = row.fetch("longitude").to_f
 
         place_sql = ActiveRecord::Base.sanitize_sql_array([
           "INSERT OR REPLACE INTO places " \
-          "(geonameid, name, feature_class, feature_code, noise_tier, priority_weight, " \
+          "(geonameid, name, feature_class, feature_code, domain, subtype_weight, " \
           "country_code, admin1_code, admin2_code, population, latitude, longitude) " \
           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
           geonameid,
           row.fetch("name"),
-          row.fetch("feature_class"),
-          row.fetch("feature_code"),
-          row.fetch("noise_tier"),
-          row.fetch("priority_weight"),
+          f_class,
+          f_code,
+          domain,
+          weight,
           row.fetch("country_code"),
           row["admin1_code"],
           row["admin2_code"],
