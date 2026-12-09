@@ -81,7 +81,6 @@ puts "PASS [GeopopRadar]: Z-sphere envelope, immutability, X lens densities, and
 j0_center = offset_tag(origin, dx_km: 0.0, dy_km: 30.0) # North (0 deg)
 j3_center = offset_tag(origin, dx_km: 0.0, dy_km: -30.0) # South (180 deg)
 
-# Place a dominant city 10 km East of J0 (inside J0@20, ~31.6 km from X) and a smaller town 2 km West of J0
 east_anchor = offset_tag(j0_center, dx_km: 10.0, dy_km: 0.0)
 west_town   = offset_tag(j0_center, dx_km: -2.0, dy_km: 0.0)
 hex_pops    = [
@@ -109,23 +108,19 @@ assert(j0_arrow.geotag_delta[:d_lon] > 0.0 && j0_arrow.geotag_delta[:d_lat].abs 
 assert(j0_arrow.weight.between?(35, 50), "Expected moderate-high weight (35..50) for 1M pop at 10 km under inverse-square power law, got #{j0_arrow.weight}")
 puts "PASS [GeopopRadar]: hexagonal J lenses and lens-centered GravityArrow vectors verified"
 
-# 3. @5 == 0 S.* structure pinhole queries and nil arrow on empty lenses
+# 3. @5 == 0 S.* structure pinhole queries, nil arrow on empty lenses, and #to_h serialization
 assert(hex_radar.center_lens.spot_count_5km == 4, "Expected X@5 spot_count_5km == 4, got #{hex_radar.center_lens.spot_count_5km}")
 j3 = hex_radar.hex_lenses[3] # South (180 deg) — empty population
 assert(j3.pops == [0, 0, 0], "Expected empty J3 pops")
 assert(j3.spot_count_5km == 7, "Expected J3@5 spot_count_5km == 7, got #{j3.spot_count_5km}")
 assert(j3.arrow.nil?, "Expected nil GravityArrow on empty J3 lens")
-puts "PASS [GeopopRadar]: batched @5 == 0 S.* structure pinhole counts and empty-lens nil arrows verified"
 
-# 4. Retained unjudged diagnostic metrics (center_log_mass, raw_laplacian, normalized_laplacian, vertex_asymmetry)
-assert_in_delta(hex_radar.center_log_mass, 0.0, 1e-6, "Expected center_log_mass == 0.0 when X@20 is empty")
-assert(hex_radar.raw_laplacian > 0.0, "Expected positive raw_laplacian when outer J lenses hold population")
-assert(hex_radar.normalized_laplacian > 0.0 && hex_radar.normalized_laplacian <= 1.0, "Unexpected normalized_laplacian")
-assert_in_delta(hex_radar.vertex_asymmetry, 1.0, 1e-6, "Expected vertex_asymmetry == 1.0 when at least one J@20 is empty")
-assert(hex_radar.to_h[:hex_lenses].size == 6, "Expected #to_h serialization with 6 hex_lenses")
-puts "PASS [GeopopRadar]: retained unjudged diagnostic metrics and #to_h serialization verified"
+serialized = hex_radar.to_h
+assert(serialized[:hex_lenses].size == 6, "Expected #to_h serialization with 6 hex_lenses")
+assert(!serialized.key?(:raw_laplacian) && !serialized.key?(:vertex_asymmetry), "Expected deprecated Laplacian keys removed from #to_h")
+puts "PASS [GeopopRadar]: batched @5 == 0 S.* structure pinhole counts, empty-lens nil arrows, and #to_h verified"
 
-# 5. Error handling
+# 4. Error handling
 assert_raises(Mtaani::MinorError, "Expected MinorError for non-GeoTag target") do
   Mtaani::GeopopRadar.new([37.8044, -122.2712], probe: stub)
 end

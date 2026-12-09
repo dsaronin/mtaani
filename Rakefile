@@ -289,15 +289,11 @@ RADAR_CALIBRATIONS_3 = [
       radar = Mtaani::GeopopRadar.new(entry[:geotag], probe: probe)
       puts
       puts format(
-        "=== %s (%s) | Z@60 Pop: %sk (%.0f /km2) | CenterLog: %.2f | RawLap: %.5f | NormLap: %.3f | Asym: %.3f ===",
+        "=== %s (%s) | Z@60 Pop: %sk (%.0f /km2) ===",
         entry[:label],
         radar.target_geotag,
         format_k_pop.call(radar.envelope_pop),
-        radar.envelope_density,
-        radar.center_log_mass,
-        radar.raw_laplacian,
-        radar.normalized_laplacian,
-        radar.vertex_asymmetry
+        radar.envelope_density
       )
       puts format(row_fmt, *RADAR_LENS_HEADERS)
       puts sep_line

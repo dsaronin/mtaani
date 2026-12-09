@@ -42,10 +42,6 @@ module Mtaani
     PULL_WEIGHT_EXPONENT     = Environ::Constants::PULL_WEIGHT_EXPONENT
     WEIGHT_SCALE_MIN         = Environ::Constants::WEIGHT_SCALE_MIN
     WEIGHT_SCALE_MAX         = Environ::Constants::WEIGHT_SCALE_MAX
-    LOG_MASS_OFFSET          = Environ::Constants::LOG_MASS_OFFSET
-    LAPLACIAN_NUMERATOR      = Environ::Constants::LAPLACIAN_NUMERATOR
-    LAPLACIAN_DENOMINATOR    = Environ::Constants::LAPLACIAN_DENOMINATOR
-    MIN_NORM_DENOMINATOR     = Environ::Constants::MIN_NORM_DENOMINATOR
 
     attr_reader :target_geotag, :envelope_pop, :envelope_density, :center_lens, :hex_lenses
 
@@ -67,66 +63,18 @@ module Mtaani
     end
 
 # **************************************
-    # Retained empirical metric: base-10 log population mass inside X@20.
-    #
-    # @return [Float]
-# **************************************
-    def center_log_mass
-      Math.log10(@center_lens.pops[LENS_RADII_KM.size - 1] + LOG_MASS_OFFSET)
-    end
-
-# **************************************
-    # Retained empirical metric: 7-point hexagonal discrete 2D Laplacian
-    # computed across X@20 and the six J@20 log-masses.
-    #
-    # @return [Float]
-# **************************************
-    def raw_laplacian
-      scale = LAPLACIAN_NUMERATOR / (LAPLACIAN_DENOMINATOR * (HEX_SPACING_KM**2))
-      scale * (vertex_log_masses.sum - (HEX_VERTEX_COUNT * center_log_mass))
-    end
-
-# **************************************
-    # Retained empirical metric: scale-invariant local curvature (-1.0..1.0).
-    #
-    # @return [Float]
-# **************************************
-    def normalized_laplacian
-      mean_vertex = vertex_log_masses.sum / HEX_VERTEX_COUNT.to_f
-      denominator = [center_log_mass, mean_vertex, MIN_NORM_DENOMINATOR].max
-      (mean_vertex - center_log_mass) / denominator
-    end
-
-# **************************************
-    # Retained empirical metric: directional anisotropy across the 6 J@20
-    # log-masses (0.0..1.0).
-    #
-    # @return [Float]
-# **************************************
-    def vertex_asymmetry
-      v_logs = vertex_log_masses
-      v_max  = v_logs.max
-      v_min  = v_logs.min
-      (v_max - v_min) / [v_max, MIN_NORM_DENOMINATOR].max
-    end
-
-# **************************************
-    # Serializes Z-sphere envelope metrics, all 7 {Mtaani::RadarLens} objects,
-    # and retained diagnostics into a Hash.
+    # Serializes Z-sphere envelope metrics and all 7 {Mtaani::RadarLens}
+    # objects into a Hash.
     #
     # @return [Hash]
 # **************************************
     def to_h
       {
-        target_geotag:        @target_geotag.to_h,
-        envelope_pop:         @envelope_pop,
-        envelope_density:     @envelope_density,
-        center_lens:          serialize_lens(@center_lens),
-        hex_lenses:           @hex_lenses.map { |lens| serialize_lens(lens) },
-        center_log_mass:      center_log_mass,
-        raw_laplacian:        raw_laplacian,
-        normalized_laplacian: normalized_laplacian,
-        vertex_asymmetry:     vertex_asymmetry
+        target_geotag:    @target_geotag.to_h,
+        envelope_pop:     @envelope_pop,
+        envelope_density: @envelope_density,
+        center_lens:      serialize_lens(@center_lens),
+        hex_lenses:       @hex_lenses.map { |lens| serialize_lens(lens) }
       }
     end
 
@@ -325,14 +273,6 @@ module Mtaani
       y = Math.sin(d_lon) * Math.cos(lat2)
       x = (Math.cos(lat1) * Math.sin(lat2)) - (Math.sin(lat1) * Math.cos(lat2) * Math.cos(d_lon))
       ((Math.atan2(y, x) * RAD_TO_DEG) % FULL_CIRCLE_DEG)
-    end
-
-# **************************************
-    # Extracts @20 log10(pop + 1) across the 6 hexagonal J lenses.
-# **************************************
-    def vertex_log_masses
-      idx_20 = LENS_RADII_KM.size - 1
-      @hex_lenses.map { |lens| Math.log10(lens.pops[idx_20] + LOG_MASS_OFFSET) }
     end
 
 # **************************************

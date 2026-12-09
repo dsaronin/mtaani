@@ -18,8 +18,10 @@ assert(Mtaani::Environ::SETTLEMENT_STRUCTURE_CODES.frozen?, "SETTLEMENT_STRUCTUR
 assert(Mtaani::Environ::SETTLEMENT_STRUCTURE_CODES.include?("OBS"), "SETTLEMENT_STRUCTURE_CODES must include OBS")
 assert(Mtaani::Environ::SETTLEMENT_STRUCTURE_CODES.include?("AIRF"), "SETTLEMENT_STRUCTURE_CODES must include AIRF")
 assert(!Mtaani::Environ::SETTLEMENT_STRUCTURE_CODES.include?("CMP"), "SETTLEMENT_STRUCTURE_CODES must exclude CMP")
+assert(Mtaani::Environ::POPULATION_CLASSES.frozen?, "POPULATION_CLASSES must be frozen")
+assert(Mtaani::Environ::GEOMETRY_CLASSES.frozen?, "GEOMETRY_CLASSES must be frozen")
 assert(Mtaani::Environ::Z_POP_BOUNDS.frozen?, "Z_POP_BOUNDS must be frozen")
-assert(Mtaani::Environ::Z_POP_BOUNDS[:z_city] == (2_000_000...5_000_000), "Z_POP_BOUNDS[:z_city] mismatch")
+assert(Mtaani::Environ::Z_POP_BOUNDS[:z_city] == (1_000_000...5_000_000), "Z_POP_BOUNDS[:z_city] mismatch")
 assert(Mtaani::Environ::GEO_TOKENS.frozen?, "GEO_TOKENS must be frozen")
 assert(Mtaani::Environ::GEO_TOKENS.values.all?(&:frozen?), "All GEO_TOKENS arrays must be frozen")
 assert(Mtaani::Environ::RADAR_LEXER_THRESHOLDS[:s5_pos_min_count] == 5, "s5_pos_min_count must be 5")
@@ -30,10 +32,12 @@ tokens = Mtaani::RadarLexTokens.new(z_tier: :z_metro, j_horizon: :j_edge_out, x_
 assert(tokens.frozen? && tokens.z_tier == :z_metro, "RadarLexTokens mismatch")
 
 rule = Mtaani::StateTransitionRule.new(
-  from: :start, guards: { z_tier: [:z_null] }, to: :desolate,
-  terminal: true, is_urban: false, feature_capture_radius: 50
+  from: :start, guards: { z_tier: [:z_null] }, to: :end,
+  terminal: true, population_class: :desolate, geometry_class: :desolate,
+  is_urban: false, feature_capture_radius: 50
 )
 assert(rule.frozen? && rule.terminal == true && rule.is_urban == false, "StateTransitionRule mismatch")
+assert(rule.population_class == :desolate && rule.geometry_class == :desolate, "StateTransitionRule tuple mismatch")
 
 arrow = Mtaani::GravityArrow.new(
   name: "Oakland", anchor_geotag: Mtaani::GeoTag.new(lat: 37.8, lon: -122.27),
@@ -41,10 +45,10 @@ arrow = Mtaani::GravityArrow.new(
   bearing_deg: 90.0, population: 433_000, weight: 80
 )
 sol = Mtaani::RadarSolution.new(
-  geo_pop_type: :urban_sheet, is_urban: true, feature_capture_radius: 5,
-  gravity_arrow: arrow, radar_lex_tokens: tokens, transition_path: %i[start urban_basin urban_sheet]
+  population_class: :metro, geometry_class: :expanse, is_urban: true, feature_capture_radius: 5,
+  gravity_arrow: arrow, radar_lex_tokens: tokens, transition_path: %i[start urban_basin basin_expanse end]
 )
-assert(sol.frozen? && sol.gravity_arrow.distance_km == 1.2, "RadarSolution mismatch")
+assert(sol.frozen? && sol.tuple == %i[metro expanse] && sol.gravity_arrow.distance_km == 1.2, "RadarSolution mismatch")
 puts "PASS [Phase 1 Value Objects]: RadarLexTokens, StateTransitionRule, and RadarSolution verified"
 
 # 3. Verify GeoProbe#spot_counts_within filters S.* to SETTLEMENT_STRUCTURE_CODES (excludes S.CMP)

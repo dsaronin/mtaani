@@ -153,8 +153,7 @@ module Mtaani
 # **************************************
       # Classifies a {Mtaani::GeoTag} or precomputed {Mtaani::GeopopRadar}
       # through the compiled FSM transition table and emits an immutable
-      # {Mtaani::RadarSolution}. Attaches +center_lens.arrow+ only when
-      # +is_urban+ is +true+.
+      # {Mtaani::RadarSolution}. Attaches +center_lens.arrow+ whenever present.
       #
       # @param target [Mtaani::GeoTag, Mtaani::GeopopRadar] coordinate or radar readout
       # @param probe [#pop_spatial, #spot_counts_within] spatial probe (used when +target+ is a GeoTag)
@@ -167,7 +166,7 @@ module Mtaani
         tokens = lex_radar(radar)
         terminal_rule, path = traverse_tokens(tokens, rule_table)
         pop_class, geom_class, is_urban, radius = refine_terminal_outcome(terminal_rule, tokens, radar)
-        arrow = is_urban ? radar.center_lens.arrow : nil
+        arrow = radar.center_lens.arrow
 
         RadarSolution.new(
           population_class:       pop_class,

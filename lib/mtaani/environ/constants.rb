@@ -188,10 +188,6 @@ module Mtaani
       PULL_WEIGHT_EXPONENT     = 0.48
       WEIGHT_SCALE_MIN         = 1
       WEIGHT_SCALE_MAX         = 100
-      LOG_MASS_OFFSET          = 1.0
-      LAPLACIAN_NUMERATOR      = 2.0
-      LAPLACIAN_DENOMINATOR    = 3.0
-      MIN_NORM_DENOMINATOR     = 1.0
       RAD_TO_DEG               = 180.0 / Math::PI
       FULL_CIRCLE_DEG          = 360.0
 
