@@ -76,6 +76,42 @@ begin
   Mtaani::Database.disconnect!
   assert(!Mtaani::Database.connected?, "Database reports connected? == false after disconnect!")
   puts "PASS [Database.disconnect!]: connection pool cleanly disconnected"
+
+  # 6. Database.with_connection lifecycle, reuse, and safeguards
+  missing_db = "/tmp/mtaani_missing_#{Process.pid}.sqlite3"
+  assert_raises(Mtaani::MajorError, "with_connection rejects missing database file") do
+    Mtaani::Database.with_connection(db_path: missing_db) { |_c| nil }
+  end
+  assert(!File.exist?(missing_db), "with_connection does not create an empty file on missing path")
+
+  # Cold call: connects, verifies schema, yields, and disconnects on exit
+  yielded_name = Mtaani::Database.with_connection(db_path: test_db, verify_schema: true) do |scoped_conn|
+    assert(Mtaani::Database.connected?, "with_connection connects when pool is closed")
+    scoped_conn.select_value("SELECT name FROM places WHERE geonameid = 160263;")
+  end
+  assert(yielded_name == "Dar es Salaam", "with_connection yielded working connection")
+  assert(!Mtaani::Database.connected?, "with_connection disconnects cold connection in ensure")
+
+  # Warm call: reuses active pooled connection and preserves it on exit
+  Mtaani::Database.connect!(db_path: test_db)
+  Mtaani::Database.with_connection(db_path: test_db, verify_schema: true) do |reused_conn|
+    cnt = reused_conn.select_value("SELECT COUNT(*) FROM places;").to_i
+    assert(cnt == 1, "with_connection reused active pooled connection")
+  end
+  assert(Mtaani::Database.connected?, "with_connection preserves pre-existing pooled connection")
+
+  # Schema verification failure on uninitialized SQLite file
+  blank_db = "/tmp/mtaani_blank_#{Process.pid}.sqlite3"
+  begin
+    Mtaani::Database.connect!(db_path: blank_db)
+    Mtaani::Database.disconnect!
+    assert_raises(Mtaani::MajorError, "with_connection(verify_schema: true) rejects uninitialized DB") do
+      Mtaani::Database.with_connection(db_path: blank_db, verify_schema: true) { |_c| nil }
+    end
+  ensure
+    FileUtils.rm_f([blank_db, "#{blank_db}-wal", "#{blank_db}-shm"])
+  end
+  puts "PASS [Database.with_connection]: missing-file guard, cold disconnect, warm reuse, and schema check verified"
 ensure
   Mtaani::Database.disconnect!
   FileUtils.rm_f([test_db, "#{test_db}-wal", "#{test_db}-shm"])

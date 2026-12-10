@@ -6,7 +6,6 @@ require_relative "../lib/mtaani/database"
 require_relative "../lib/mtaani/geo_tag"
 require_relative "../lib/mtaani/geo_pop"
 require_relative "../lib/mtaani/error"
-require_relative "../db/schema"
 require_relative "models/place"
 
 # **************************************
@@ -68,7 +67,7 @@ def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
       target = validate_geotag(target_geotag)
       radius = coerce_radius(radius_km)
 
-      with_connection(:probe) do
+      Database.with_connection(db_path: @db_path, verify_schema: true) do
         rows = Mtaani::Place.non_stream_candidates_in_box(target.bounding_box(radius))
         filter_and_sort(rows, target, radius)
       end
@@ -89,7 +88,7 @@ def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
       target = validate_geotag(target_geotag)
       radii  = normalize_radii(radii_km)
 
-      with_connection(:pop_matrix) do
+      Database.with_connection(db_path: @db_path, verify_schema: true) do
         rows = Mtaani::Place.populated_in_box(target.bounding_box(radii.last))
         aggregate_pop_matrix(rows, target, radii)
       end
@@ -109,7 +108,7 @@ def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
       target = validate_geotag(target_geotag)
       radius = coerce_radius(radius_km)
 
-      with_connection(:pop_spatial) do
+      Database.with_connection(db_path: @db_path, verify_schema: true) do
         rows = Mtaani::Place.populated_in_box(target.bounding_box(radius))
         build_geo_pops(rows, target, radius)
       end
@@ -130,7 +129,7 @@ def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
       radius = coerce_radius(radius_km)
       return {} if tags.empty?
 
-      with_connection(:spot_counts_within) do
+      Database.with_connection(db_path: @db_path, verify_schema: true) do
         tags.each_with_object({}) do |tag, counts|
           rows        = Mtaani::Place.settlement_spots_in_box(tag.bounding_box(radius))
           counts[tag] = count_within_radius(rows, tag, radius)
@@ -139,24 +138,6 @@ def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
     end
 
     private
-
-# **************************************
-    # Verifies database existence and schema, yields an active connection, and
-    # ensures disconnection while wrapping unexpected errors in +Mtaani::MajorError+.
-# **************************************
-    def with_connection(operation)
-      raise Mtaani::MajorError, "Database file not found: #{@db_path}" unless File.exist?(@db_path)
-
-      conn = Database.connect!(db_path: @db_path)
-      Schema.verify!(conn)
-      yield conn
-    rescue StandardError => e
-      raise e if e.is_a?(Mtaani::MtaaniError)
-
-      raise Mtaani::MajorError, "GeoProbe #{operation} failed for #{@db_path}: #{e.message}"
-    ensure
-      Database.disconnect!
-    end
 
 # **************************************
     # Verifies that +target_geotag+ is a {Mtaani::GeoTag} value object.

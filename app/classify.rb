@@ -21,6 +21,7 @@ module Mtaani
     POPULATION_CLASSES        = Environ::Constants::POPULATION_CLASSES
     GEOMETRY_CLASSES          = Environ::Constants::GEOMETRY_CLASSES
     Z_POP_BOUNDS              = Environ::Constants::Z_POP_BOUNDS
+    SETTLEMENT_POP_BOUNDS     = Environ::Constants::SETTLEMENT_POP_BOUNDS
     LEXER_THRESHOLDS          = Environ::Constants::RADAR_LEXER_THRESHOLDS
     HEX_VERTEX_COUNT          = Environ::Constants::HEX_VERTEX_COUNT
     FULL_CIRCLE_DEG           = Environ::Constants::FULL_CIRCLE_DEG
@@ -166,7 +167,7 @@ module Mtaani
         tokens = lex_radar(radar)
         terminal_rule, path = traverse_tokens(tokens, rule_table)
         pop_class, geom_class, is_urban, radius = refine_terminal_outcome(terminal_rule, tokens, radar)
-        arrow = radar.center_lens.arrow
+        arrow = enrich_gravity_arrow(radar.center_lens.arrow)
 
         RadarSolution.new(
           population_class:       pop_class,
@@ -210,6 +211,30 @@ module Mtaani
         return Mtaani::GeopopRadar.new(target, probe: probe) if target.is_a?(Mtaani::GeoTag)
 
         raise Mtaani::MinorError, "target must be a Mtaani::GeoTag or Mtaani::GeopopRadar (got #{target.class})"
+      end
+
+      # **************************************
+      # Attaches the demographic +population_class+ from +POPULATION_CLASSES+
+      # to +arrow+ when present.
+# **************************************
+      def enrich_gravity_arrow(arrow)
+        return nil if arrow.nil?
+
+        arrow.with(population_class: classify_settlement_pop(arrow.population)).freeze
+      end
+
+# **************************************
+      # Maps an individual settlement anchor's population onto +POPULATION_CLASSES+.
+# **************************************
+      def classify_settlement_pop(population)
+        pop = population.to_i
+        return :desolate if pop <= 0
+
+        SETTLEMENT_POP_BOUNDS.each do |pop_class, range|
+          return pop_class if range.cover?(pop)
+        end
+
+        :metro
       end
 
 # **************************************

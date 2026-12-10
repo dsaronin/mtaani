@@ -183,6 +183,15 @@ POPULATION_CLASSES = %i[
         z_city:   1_000_000...5_000_000
       }.freeze
 
+      SETTLEMENT_POP_BOUNDS = {
+        desolate: 0..0,
+        remote:   1...500,
+        rural:    500...5_000,
+        village:  5_000...100_000,
+        town:     100_000...1_000_000,
+        city:     1_000_000...5_000_000
+      }.freeze
+
       GEO_TOKENS = {
         z_tier:    %i[z_null z_sparse z_rural z_town z_city z_metro].freeze,
         j_horizon: %i[j_null j_sparse j_sheet j_linear j_outward j_edge_in j_edge_out j_central].freeze,
