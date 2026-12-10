@@ -341,41 +341,103 @@ rescue Mtaani::MtaaniError => e
     { label: "Shinjuku, Tokyo JP",   lat: 35.6938,  lon:  139.7034 }
   ].freeze
 
-  CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 36, 26, 36].freeze
+CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
   CLASSIFY_HEADERS    = [
+    "Site",
+    "(Pop, Geom) Tuple",
+    "Urban",
+    "Radius",
+    "Gravity Arrow",
+    "Arrow Pop",
+    "Arrow Class"
+  ].freeze
+  CLASSIFY_ALIGNMENTS = %i[left left left right left right left].freeze
+
+  DEBUG_CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 36, 28, 11, 36].freeze
+  DEBUG_CLASSIFY_HEADERS    = [
     "Site",
     "(Pop, Geom) Tuple",
     "Urban",
     "Radius",
     "(Z, J, X) Tokens",
     "Gravity Arrow",
+    "Arrow Class",
     "FSM Path"
   ].freeze
-  CLASSIFY_ALIGNMENTS = %i[left left left right left left left].freeze
-  CLASSIFY_PATH_SEP   = " -> "
+  DEBUG_CLASSIFY_ALIGNMENTS = %i[left left left right left left left left].freeze
+  CLASSIFY_PATH_SEP         = " -> "
 
-  desc "Classify location tuple via GeopopRadar + FSM (e.g., rake 'db:classify[37.8104,-122.2564]')"
+  resolve_classify_targets = lambda do |args|
+    if args[:lat].to_s.strip.empty? && args[:lon].to_s.strip.empty?
+      CLASSIFY_CALIBRATIONS.map do |bm|
+        { label: bm[:label].strip, geotag: Mtaani::GeoTag.new_from_raw(bm[:lat], bm[:lon]) }
+      end
+    else
+      tag = Mtaani::GeoTag.new_from_raw(args[:lat], args[:lon])
+      [{ label: tag.to_s, geotag: tag }]
+    end
+  end
+
+  format_table_frame = lambda do |widths, alignments|
+    row_fmt = widths.zip(alignments).map do |width, align|
+      align == :left ? "%-#{width}s" : "%#{width}s"
+    end.join(" | ").then { |inner| "| #{inner} |" }
+
+    sep_line = widths.map { |width| "-" * width }.join("-|-").then { |inner| "|-#{inner}-|" }
+    [row_fmt, sep_line]
+  end
+
+  format_arrow_summary = lambda do |arrow|
+    next RADAR_EMPTY_CELL unless arrow
+
+    "#{arrow.name} (#{format('%.1f', arrow.distance_km)}km #{format('%.0f', arrow.bearing_deg)}d)"
+  end
+
+  desc "Classify location tuple and enriched GravityArrow (e.g., rake 'db:classify[37.8104,-122.2564]')"
   task :classify, [:lat, :lon] do |_t, args|
     require_relative "config/boot"
     require_relative "app/classify"
 
-    targets = if args[:lat].to_s.strip.empty? && args[:lon].to_s.strip.empty?
-                CLASSIFY_CALIBRATIONS.map do |bm|
-                  { label: bm[:label].strip, geotag: Mtaani::GeoTag.new_from_raw(bm[:lat], bm[:lon]) }
-                end
-              else
-                tag = Mtaani::GeoTag.new_from_raw(args[:lat], args[:lon])
-                [{ label: tag.to_s, geotag: tag }]
-              end
-
-    row_fmt = CLASSIFY_COL_WIDTHS.zip(CLASSIFY_ALIGNMENTS).map do |width, align|
-      align == :left ? "%-#{width}s" : "%#{width}s"
-    end.join(" | ").then { |inner| "| #{inner} |" }
-
-    sep_line = CLASSIFY_COL_WIDTHS.map { |width| "-" * width }.join("-|-").then { |inner| "|-#{inner}-|" }
-    probe    = Mtaani::GeoProbe.new
+    targets           = resolve_classify_targets.call(args)
+    row_fmt, sep_line = format_table_frame.call(CLASSIFY_COL_WIDTHS, CLASSIFY_ALIGNMENTS)
+    probe             = Mtaani::GeoProbe.new
 
     puts format(row_fmt, *CLASSIFY_HEADERS)
+    puts sep_line
+
+    targets.each do |entry|
+      sol     = Mtaani::Classify.geo_classify(entry[:geotag], probe: probe)
+      tuple_s = "(#{sol.population_class}, #{sol.geometry_class})"
+      arrow   = sol.gravity_arrow
+      arr_s   = format_arrow_summary.call(arrow)
+      apop_s  = arrow ? "#{(arrow.population / RADAR_KILO_SCALE).round}k" : RADAR_EMPTY_CELL
+      acls_s  = arrow&.population_class ? arrow.population_class.to_s : RADAR_EMPTY_CELL
+
+      puts format(
+        row_fmt,
+        entry[:label].to_s[0, CLASSIFY_COL_WIDTHS[0]],
+        tuple_s[0, CLASSIFY_COL_WIDTHS[1]],
+        sol.is_urban.to_s,
+        "#{sol.feature_capture_radius} km",
+        arr_s[0, CLASSIFY_COL_WIDTHS[4]],
+        apop_s[0, CLASSIFY_COL_WIDTHS[5]],
+        acls_s[0, CLASSIFY_COL_WIDTHS[6]]
+      )
+    end
+  rescue Mtaani::MtaaniError => e
+    abort e.message
+  end
+
+  desc "Classify location tuple with (Z, J, X) tokens and FSM trace (e.g., rake 'db:debug_classify[37.8104,-122.2564]')"
+  task :debug_classify, [:lat, :lon] do |_t, args|
+    require_relative "config/boot"
+    require_relative "app/classify"
+
+    targets           = resolve_classify_targets.call(args)
+    row_fmt, sep_line = format_table_frame.call(DEBUG_CLASSIFY_COL_WIDTHS, DEBUG_CLASSIFY_ALIGNMENTS)
+    probe             = Mtaani::GeoProbe.new
+
+    puts format(row_fmt, *DEBUG_CLASSIFY_HEADERS)
     puts sep_line
 
     targets.each do |entry|
@@ -384,22 +446,20 @@ rescue Mtaani::MtaaniError => e
       tokens  = sol.radar_lex_tokens
       tok_s   = "(#{tokens.z_tier}, #{tokens.j_horizon}, #{tokens.x_profile})"
       arrow   = sol.gravity_arrow
-      arr_s   = if arrow
-                  "#{arrow.name} (#{format('%.1f', arrow.distance_km)}km #{format('%.0f', arrow.bearing_deg)}d)"
-                else
-                  RADAR_EMPTY_CELL
-                end
+      arr_s   = format_arrow_summary.call(arrow)
+      acls_s  = arrow&.population_class ? arrow.population_class.to_s : RADAR_EMPTY_CELL
       path_s  = sol.transition_path.join(CLASSIFY_PATH_SEP)
 
       puts format(
         row_fmt,
-        entry[:label].to_s[0, CLASSIFY_COL_WIDTHS[0]],
-        tuple_s[0, CLASSIFY_COL_WIDTHS[1]],
+        entry[:label].to_s[0, DEBUG_CLASSIFY_COL_WIDTHS[0]],
+        tuple_s[0, DEBUG_CLASSIFY_COL_WIDTHS[1]],
         sol.is_urban.to_s,
         "#{sol.feature_capture_radius} km",
-        tok_s[0, CLASSIFY_COL_WIDTHS[4]],
-        arr_s[0, CLASSIFY_COL_WIDTHS[5]],
-        path_s[0, CLASSIFY_COL_WIDTHS[6]]
+        tok_s[0, DEBUG_CLASSIFY_COL_WIDTHS[4]],
+        arr_s[0, DEBUG_CLASSIFY_COL_WIDTHS[5]],
+        acls_s[0, DEBUG_CLASSIFY_COL_WIDTHS[6]],
+        path_s[0, DEBUG_CLASSIFY_COL_WIDTHS[7]]
       )
     end
   rescue Mtaani::MtaaniError => e
