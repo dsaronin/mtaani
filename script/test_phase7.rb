@@ -46,19 +46,20 @@ begin
   Mtaani::Database.connect!(db_path: db_path)
   Mtaani::Seeds.load!
 
-# 1. Stubbed LocationDataset returns LocationData with dummy administrative GeoData
+# 1. Wired LocationDataset resolves seeded administrative hierarchy, gravity_arrow local, and weighted features
   dataset      = LocationDataset.new(db_path: db_path)
   kyburz_query = LocationData.new_from_params({ lat: "38.77408", lon: "-120.29631" })
   kyburz_found = dataset.locate_in_dataset(kyburz_query)
 
   assert(kyburz_found.is_a?(LocationData) && kyburz_found.frozen?, "LocationDataset#locate_in_dataset returns frozen LocationData")
-  assert(kyburz_found.geo_data.matched?, "LocationDataset returns matched stubbed GeoData")
-  assert(kyburz_found.geo_data.nation == [GeoPlace.new(name: "United States", code: "US")], "Populates stubbed nation slot")
-  assert(kyburz_found.geo_data.region == [GeoPlace.new(name: "California", code: "CA")], "Populates stubbed region slot")
-  assert(kyburz_found.geo_data.admins == [GeoPlace.new(name: "Alameda County", code: "001")], "Populates stubbed admins slot")
-  assert(kyburz_found.geo_data.local == [], "Leaves local slot empty in stub")
-  assert(kyburz_found.geo_data.features == [], "Leaves features slot empty in stub")
-  puts "PASS [LocationDataset]: stubbed administrative GeoData verified"
+  assert(kyburz_found.geo_data.matched?, "LocationDataset returns matched GeoData")
+  assert(kyburz_found.geo_data.nation == [GeoPlace.new(name: "United States", code: "US")], "Populates nation slot")
+  assert(kyburz_found.geo_data.region == [GeoPlace.new(name: "California", code: "US.CA")], "Populates region slot")
+  assert(kyburz_found.geo_data.admins == [GeoPlace.new(name: "El Dorado County", code: "US.CA.017")], "Populates admins slot")
+feature_names = kyburz_found.geo_data.features.map(&:name)
+  assert(kyburz_found.geo_data.local.size == 1 && kyburz_found.geo_data.local.first.name == "Kyburz", "Populates local slot from gravity_arrow")
+  assert(feature_names.include?("Eldorado National Forest") && !feature_names.include?("Kyburz"), "Populates non-settlement features within capture radius")
+  puts "PASS [LocationDataset]: seeded GeoData resolution verified"
 
   # 2. Unmatched lookup via StubDataset: cache miss -> dataset miss -> not cached
   ocean_query   = LocationData.new_from_params({ lat: "0.0", lon: "-150.0" })

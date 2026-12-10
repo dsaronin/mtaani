@@ -63,13 +63,46 @@ module Mtaani
     # @raise [Mtaani::MinorError] if +target_geotag+ or +radius_km+ is invalid
     # @raise [Mtaani::MajorError] if the DB file is missing or invalid
 # **************************************
-def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
+    def probe(target_geotag, radius_km: DEFAULT_RADIUS_KM)
       target = validate_geotag(target_geotag)
       radius = coerce_radius(radius_km)
 
       Database.with_connection(db_path: @db_path, verify_schema: true) do
         rows = Mtaani::Place.non_stream_candidates_in_box(target.bounding_box(radius))
         filter_and_sort(rows, target, radius)
+      end
+    end
+
+# **************************************
+# Returns non-settlement, non-administrative feature records (excluding
+# feature_class P and A) within +radius_km+ of +target_geotag+, sorted
+# ascending by great-circle distance.
+#
+# @param target_geotag [Mtaani::GeoTag] target coordinate value object
+# @param radius_km [Numeric, String] search radius in km (default: 5.0)
+# @return [Array<Hash>] matched feature rows sorted nearest-to-farthest
+# **************************************
+    def probe_features(target_geotag, radius_km: DEFAULT_RADIUS_KM)
+      target = validate_geotag(target_geotag)
+      radius = coerce_radius(radius_km)
+
+      Database.with_connection(db_path: @db_path, verify_schema: true) do
+        rows     = Mtaani::Place.dataset_candidates_in_box(target.bounding_box(radius))
+        features = rows.reject { |pl| %w[P A].include?(pl.feature_class) }
+        matches  = []
+
+        each_within_radius(features, target, radius) do |place, _candidate_tag, dist_km|
+          matches << {
+            name:           place.name,
+            code:           place.item_code,
+            subtype_weight: place.subtype_weight.to_i,
+            dist_km:        dist_km,
+            latitude:       place.latitude,
+            longitude:      place.longitude
+          }
+        end
+
+        matches.sort_by { |item| [item[:dist_km], item[:name]] }
       end
     end
 

@@ -20,7 +20,7 @@ module LocationDataCases
         include_pplx: true,
         local_radius_km: 15.0,
         feature_radius_km: 5.0,
-        max_features: 3,
+        max_features: 10,
         cache_key: "38.774|-120.296"
       }
     },

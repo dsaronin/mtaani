@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+# **************************************
 
 require_relative "application_record"
 require_relative "../../lib/mtaani/environ"
@@ -6,15 +7,15 @@ require_relative "../../lib/mtaani/environ"
 # **************************************
 module Mtaani
 # **************************************
-  # ActiveRecord persistence model mapped to the +places+ GeoNames table
-  # (primary key: +geonameid+).
-  #
-  # Value Object Contract:
-  # - {#to_place_data} projects a persisted row into an immutable
-  #   {Mtaani::PlaceData} value object. Because +PlaceData+ requires non-nil
-  #   +geotag+, +item_name+, +item_code+, and +country_code+ (per the NOT NULL
-  #   schema constraints on +places+), callers must only convert persisted or
-  #   fully populated +Place+ records.
+# ActiveRecord persistence model mapped to the +places+ GeoNames table
+# (primary key: +geonameid+).
+#
+# Value Object Contract:
+# - {#to_place_data} projects a persisted row into an immutable
+#   {Mtaani::PlaceData} value object. Because +PlaceData+ requires non-nil
+#   +geotag+, +item_name+, +item_code+, and +country_code+ (per the NOT NULL
+#   schema constraints on +places+), callers must only convert persisted or
+#   fully populated +Place+ records.
 # **************************************
   class Place < ApplicationRecord
 # **************************************
@@ -22,10 +23,12 @@ module Mtaani
 self.table_name  = "places"
     self.primary_key = "geonameid"
 
-    # Base R*Tree bounding-box relation joining +places+ to +places_rtree+.
-    #
-    # @param bbox [Hash{Symbol => Float}] +:min_lat+, +:max_lat+, +:min_lon+, +:max_lon+
-    # @return [ActiveRecord::Relation]
+# **************************************
+# Base R*Tree bounding-box relation joining +places+ to +places_rtree+.
+#
+# @param bbox [Hash{Symbol => Float}] +:min_lat+, +:max_lat+, +:min_lon+, +:max_lon+
+# @return [ActiveRecord::Relation]
+# **************************************
     def self.within_bounding_box(bbox)
       joins("INNER JOIN places_rtree ON places.geonameid = places_rtree.id")
         .where(
@@ -35,11 +38,13 @@ self.table_name  = "places"
         )
     end
 
-    # Queries +places_rtree+ and +places+ within +bbox+ for populated +P.PPL*+
-    # and +A.ADM3+ records (+population > 0+).
-    #
-    # @param bbox [Hash{Symbol => Float}] bounding box coordinates
-    # @return [Array<Mtaani::Place>]
+# **************************************
+# Queries +places_rtree+ and +places+ within +bbox+ for populated +P.PPL*+
+# and +A.ADM3+ records (+population > 0+).
+#
+# @param bbox [Hash{Symbol => Float}] bounding box coordinates
+# @return [Array<Mtaani::Place>]
+# **************************************
     def self.populated_in_box(bbox)
       within_bounding_box(bbox)
         .where("places.population > 0")
@@ -55,11 +60,13 @@ self.table_name  = "places"
         .to_a
     end
 
-    # Queries +places_rtree+ and +places+ within +bbox+ for +feature_class = 'S'+
-    # records matching +Environ::SETTLEMENT_STRUCTURE_CODES+.
-    #
-    # @param bbox [Hash{Symbol => Float}] bounding box coordinates
-    # @return [Array<Mtaani::Place>]
+# **************************************
+# Queries +places_rtree+ and +places+ within +bbox+ for +feature_class = 'S'+
+# records matching +Environ::SETTLEMENT_STRUCTURE_CODES+.
+#
+# @param bbox [Hash{Symbol => Float}] bounding box coordinates
+# @return [Array<Mtaani::Place>]
+# **************************************
     def self.settlement_spots_in_box(bbox)
       within_bounding_box(bbox)
         .where(
@@ -70,11 +77,13 @@ self.table_name  = "places"
         .to_a
     end
 
-    # Queries +places_rtree+, +places+, +admin1_regions+, and +admin2_divisions+
-    # within +bbox+ for non-stream records.
-    #
-    # @param bbox [Hash{Symbol => Float}] bounding box coordinates
-    # @return [Array<Mtaani::Place>] records annotated with +admin1_name+ and +admin2_name+
+# **************************************
+# Queries +places_rtree+, +places+, +admin1_regions+, and +admin2_divisions+
+# within +bbox+ for non-stream records.
+#
+# @param bbox [Hash{Symbol => Float}] bounding box coordinates
+# @return [Array<Mtaani::Place>] records annotated with +admin1_name+ and +admin2_name+
+# **************************************
     def self.non_stream_candidates_in_box(bbox)
       within_bounding_box(bbox)
         .joins(
@@ -100,30 +109,76 @@ self.table_name  = "places"
         .to_a
     end
 
-    # Returns true when this record represents a populated settlement (+P.*+).
-    #
-    # @return [Boolean]
+# **************************************
+# Queries +places_rtree+ and +places+ within +bbox+ for candidate records
+# used by {Mtaani::LocationDataset} to resolve administrative anchors and
+# weighted geographic features.
+#
+# @param bbox [Hash{Symbol => Float}] bounding box coordinates
+# @return [Array<Mtaani::Place>]
+# **************************************
+    def self.dataset_candidates_in_box(bbox)
+      within_bounding_box(bbox)
+        .select(
+          :geonameid, :name, :feature_class, :feature_code, :subtype_weight,
+          :country_code, :admin1_code, :admin2_code, :population,
+          :latitude, :longitude
+        )
+        .to_a
+    end
+
+# **************************************
+# Queries +places_rtree+ and +places+ within +bbox+ for geographic features
+# with positive +subtype_weight+, excluding +excluded_classes+.
+#
+# @param bbox [Hash{Symbol => Float}] bounding box coordinates
+# @param excluded_classes [Array<String>] feature classes to omit (e.g., A, P)
+# @return [Array<Mtaani::Place>]
+# **************************************
+    def self.feature_candidates_in_box(bbox, excluded_classes:)
+      within_bounding_box(bbox)
+        .where("places.subtype_weight > 0")
+        .where.not(feature_class: excluded_classes)
+        .select(
+          :geonameid, :name, :feature_class, :feature_code, :subtype_weight,
+          :country_code, :admin1_code, :admin2_code, :population,
+          :latitude, :longitude
+        )
+        .to_a
+    end
+
+# **************************************
+# Returns true when this record represents a populated settlement (+P.*+).
+#
+# @return [Boolean]
+# **************************************
     def populated?
       feature_class == Environ::POPULATED_CLASS
     end
 
-    # Constructs an immutable {Mtaani::GeoTag} from this record's WGS84 coordinates.
-    #
-    # @return [Mtaani::GeoTag]
+# **************************************
+# Constructs an immutable {Mtaani::GeoTag} from this record's WGS84 coordinates.
+#
+# @return [Mtaani::GeoTag]
+# **************************************
     def geotag
       GeoTag.new(lat: latitude, lon: longitude)
     end
 
-    # Composite GeoNames feature identifier (e.g., "P.PPL", "H.STM").
-    #
-    # @return [String]
+# **************************************
+# Composite GeoNames feature identifier (e.g., "P.PPL", "H.STM").
+#
+# @return [String]
+# **************************************
     def item_code
       "#{feature_class}.#{feature_code}"
     end
 
-    # Projects this +Place+ row into an immutable {Mtaani::PlaceData} value object.
-    #
-    # @return [Mtaani::PlaceData]
+# **************************************
+# Projects this +Place+ row into an immutable {Mtaani::PlaceData} value object.
+#
+# @return [Mtaani::PlaceData]
+# **************************************
     def to_place_data
       PlaceData.new(
         geotag: geotag,

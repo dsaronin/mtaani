@@ -5,13 +5,17 @@ require "securerandom"
 
 VERSION_FILE = "lib/mtaani/version.rb"
 
+# ------------------------------------------------------
 desc "Displays the current version"
+# ------------------------------------------------------
 task :version do
   current_version = File.read(VERSION_FILE).match(/VERSION = "(\d+\.\d+)"/)[1]
   puts "Current MTAANI Version: #{current_version}"
 end
 
+# ------------------------------------------------------
 desc "Increments the major version number and resets minor to 0"
+# ------------------------------------------------------
 task :bump_major do
   current_version = File.read(VERSION_FILE).match(/VERSION = "(\d+\.\d+)"/)[1]
   major, _minor = current_version.split(".").map(&:to_i)
@@ -24,7 +28,9 @@ task :bump_major do
   puts "Version bumped from #{current_version} to #{new_version}"
 end
 
+# ------------------------------------------------------
 desc "Increments the minor version number"
+# ------------------------------------------------------
 task :bump_minor do
   current_version = File.read(VERSION_FILE).match(/VERSION = "(\d+\.\d+)"/)[1]
   major, minor = current_version.split(".").map(&:to_i)
@@ -37,7 +43,9 @@ task :bump_minor do
   puts "Version bumped from #{current_version} to #{new_version}"
 end
 
+# ------------------------------------------------------
 desc "Commits to repository with version and custom message"
+# ------------------------------------------------------
 task :release, [:msg] do |_t, args|
   version = File.read(VERSION_FILE).match(/VERSION = "(\d+\.\d+)"/)[1]
   commit_message = "v#{version}"
@@ -48,12 +56,16 @@ task :release, [:msg] do |_t, args|
   puts "Git commit for version #{version}"
 end
 
+# ------------------------------------------------------
 desc "Generate secret string"
+# ------------------------------------------------------
 task :gensecret do
   puts "Generated Secret String: #{SecureRandom.hex(64)}"
 end
 
+# ------------------------------------------------------
 desc "Checks for system package dependencies using pkgcheck.sh"
+# ------------------------------------------------------
 task :packages do
   unless system("./pkgcheck.sh")
     abort "Dependency check failed."
@@ -62,7 +74,9 @@ end
 
 namespace :db do
 
+# ------------------------------------------------------
   desc "Ingest GeoNames datasets into SQLite (e.g., rake 'db:ingest[US,TZ]')"
+# ------------------------------------------------------
   task :ingest, [:datasets] do |_t, args|
     raw_inputs = [args[:datasets], *args.extras].compact
     datasets   = raw_inputs.flat_map { |entry| entry.to_s.split(/[\s,]+/) }
@@ -86,7 +100,9 @@ namespace :db do
     end
   end
 
+# ------------------------------------------------------
   desc "Verify SQLite GeoNames database schema, spatial parity, and anchors (e.g., rake db:verify)"
+# ------------------------------------------------------
   task :verify, [:db_path] do |_t, args|
     require_relative "config/boot"
     require_relative "app/db_verifier"
@@ -127,9 +143,12 @@ namespace :db do
   PROBE_DIST_WIDTH  = 6
   PROBE_ELEV_WIDTH  = 6
   PROBE_POP_WIDTH   = 10
+  PROBE_POP_CLASSES = %w[P A].freeze
 
-  desc "Probe places within radius_km (default 5) of lat,lon (e.g., rake 'db:probe[37.8086,-122.2564,5]')"
-  task :probe, [:lat, :lon, :radius_km] do |_t, args|
+# ------------------------------------------------------
+  desc "Probe P. and A. records within radius_km (default 5) of lat,lon (e.g., rake 'db:probe_pop[37.8086,-122.2564,5]')"
+# ------------------------------------------------------
+  task :probe_pop, [:lat, :lon, :radius_km] do |_t, args|
     require_relative "config/boot"
     require_relative "app/geo_probe"
 
@@ -137,7 +156,7 @@ namespace :db do
     rows   = Mtaani::GeoProbe.new.probe(
       target,
       radius_km: args[:radius_km]
-    )
+    ).select { |r| PROBE_POP_CLASSES.include?(r[:code].to_s.split(".").first) }
 
     row_fmt = "| %-1s | %-#{PROBE_NAME_WIDTH}s | %#{PROBE_DIST_WIDTH}s | %#{PROBE_ELEV_WIDTH}s | %#{PROBE_POP_WIDTH}s | %-#{PROBE_CODE_WIDTH}s | %-#{PROBE_ADMIN_WIDTH}s | %-#{PROBE_ADMIN_WIDTH}s | %-#{PROBE_ADMIN_WIDTH}s | %-2s |"
 
@@ -152,7 +171,7 @@ namespace :db do
     rows.each do |r|
       flag   = r[:is_admin_subdivision] ? "*" : ""
       name   = r[:name].to_s[0, PROBE_NAME_WIDTH]
-      dist   = format("%.2f", r[:dist_km])
+      dist   = format("%.1f", r[:dist_km])
       elev   = r[:elev_m].nil? ? "-" : r[:elev_m].to_s
       pop    = r[:pop].to_i.to_s
       code   = r[:code].to_s[0, PROBE_CODE_WIDTH]
@@ -166,41 +185,38 @@ namespace :db do
     abort e.message
   end
 
-  POPMATRIX_RADIUS_WIDTH = 11
-  POPMATRIX_ROWS_WIDTH   = 6
-  POPMATRIX_POP_WIDTH    = 12
-  POPMATRIX_ANCHOR_WIDTH = 28
+  PROBE_FEAT_NAME_WIDTH = 40
+  PROBE_FEAT_WT_WIDTH   = 6
 
-  desc "Build cumulative spatial population matrix (5, 10, 20, 60 km) around lat,lon (e.g., rake 'db:popmatrix[37.8086,-122.2564]')"
-  task :popmatrix, [:lat, :lon] do |_t, args|
+# ------------------------------------------------------
+  desc "Probe non-P./A. feature records within radius_km (default 5) sorted nearest-to-farthest (e.g., rake 'db:probe_feature[38.7630,-120.3272,5]')"
+# ------------------------------------------------------
+  task :probe_feature, [:lat, :lon, :radius_km] do |_t, args|
     require_relative "config/boot"
     require_relative "app/geo_probe"
 
     target = Mtaani::GeoTag.new_from_raw(args[:lat], args[:lon])
-    rows   = Mtaani::GeoProbe.new.pop_matrix(target)
+    rows   = Mtaani::GeoProbe.new.probe_features(
+      target,
+      radius_km: args[:radius_km]
+    )
 
-    row_fmt = "| %#{POPMATRIX_RADIUS_WIDTH}s | %#{POPMATRIX_ROWS_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %#{POPMATRIX_POP_WIDTH}s | %-#{POPMATRIX_ANCHOR_WIDTH}s |"
+    row_fmt = "| %-#{PROBE_FEAT_NAME_WIDTH}s | %#{PROBE_DIST_WIDTH}s | %-#{PROBE_CODE_WIDTH}s | %#{PROBE_FEAT_WT_WIDTH}s |"
 
-    puts format(row_fmt, "radius (km)", "rows", "total_pop", "P_pop", "A_pop", "max_pop", "max_anchor")
+    puts format(row_fmt, "name", "(km)", "code", "weight")
     puts format(
-      "|-%#{POPMATRIX_RADIUS_WIDTH}s-|-%#{POPMATRIX_ROWS_WIDTH}s-|-%#{POPMATRIX_POP_WIDTH}s-|-%#{POPMATRIX_POP_WIDTH}s-|-%#{POPMATRIX_POP_WIDTH}s-|-%#{POPMATRIX_POP_WIDTH}s-|-%-#{POPMATRIX_ANCHOR_WIDTH}s-|",
-      "-" * POPMATRIX_RADIUS_WIDTH, "-" * POPMATRIX_ROWS_WIDTH, "-" * POPMATRIX_POP_WIDTH,
-      "-" * POPMATRIX_POP_WIDTH, "-" * POPMATRIX_POP_WIDTH, "-" * POPMATRIX_POP_WIDTH,
-      "-" * POPMATRIX_ANCHOR_WIDTH
+      "|-%-#{PROBE_FEAT_NAME_WIDTH}s-|-%#{PROBE_DIST_WIDTH}s-|-%-#{PROBE_CODE_WIDTH}s-|-%#{PROBE_FEAT_WT_WIDTH}s-|",
+      "-" * PROBE_FEAT_NAME_WIDTH, "-" * PROBE_DIST_WIDTH,
+      "-" * PROBE_CODE_WIDTH, "-" * PROBE_FEAT_WT_WIDTH
     )
 
     rows.each do |r|
-      radius = format("%.0f", r[:radius_km])
-      anchor = r[:max_anchor].to_s[0, POPMATRIX_ANCHOR_WIDTH]
       puts format(
         row_fmt,
-        radius,
-        r[:rows_with_pop].to_s,
-        r[:total_pop].to_s,
-        r[:p_pop].to_s,
-        r[:a_pop].to_s,
-        r[:max_pop].to_s,
-        anchor
+        r[:name].to_s[0, PROBE_FEAT_NAME_WIDTH],
+        format("%.1f", r[:dist_km]),
+        r[:code].to_s[0, PROBE_CODE_WIDTH],
+        r[:subtype_weight].to_s
       )
     end
   rescue Mtaani::MtaaniError => e
@@ -238,14 +254,14 @@ RADAR_LENS_COL_WIDTHS  = [4, 18, 22, 18, 4, 22, 9, 6, 4, 3].freeze
   ].freeze
 
   RADAR_CALIBRATIONS_2 = [
-    { label: "HNL       ", lat: 21.2922,  lon: -157.8500  },
-    { label: "Kawela Bay", lat: 21.7064,  lon: -157.9803  },
-    { label: "TuTu Ridge", lat: 18.3350,  lon:  -64.8731  },
+    { label: "HonoluluHI", lat: 21.2922,  lon: -157.8500  },
+    { label: "Kawela  HI", lat: 21.7064,  lon: -157.9803  },
+    { label: "TuTu Rg VI", lat: 18.3350,  lon:  -64.8731  },
     { label: "Masaki Dar", lat: -6.7419,  lon:   39.28495 },
-    { label: "Napuru w/f", lat: -3.3223,  lon:   36.7215  },
+    { label: "Napuru  TZ", lat: -3.3223,  lon:   36.7215  },
     { label: "Arusha TZ ", lat: -3.3699,  lon:   36.6813  },
-    { label: "Zanzibar  ", lat: -6.1690,  lon:   39.1997  },
-    { label: "Misaki    ", lat: -5.1704,  lon:   34.0283  }
+    { label: "ZanzibarTZ", lat: -6.1690,  lon:   39.1997  },
+    { label: "Misaki  TZ", lat: -5.1704,  lon:   34.0283  }
   ].freeze
 
 RADAR_CALIBRATIONS_3 = [
@@ -260,7 +276,9 @@ RADAR_CALIBRATIONS_3 = [
   ].freeze
 
 
+# ------------------------------------------------------
   desc "Render empirical 7-lens GeopopRadar tables (e.g., rake 'db:geopop_radar[34.2243,-118.0570]')"
+# ------------------------------------------------------
   task :geopop_radar, [:lat, :lon] do |_t, args|
     require_relative "config/boot"
     require_relative "app/geopop_radar"
@@ -393,7 +411,9 @@ CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
     "#{arrow.name} (#{format('%.1f', arrow.distance_km)}km #{format('%.0f', arrow.bearing_deg)}d)"
   end
 
+# ------------------------------------------------------
   desc "Classify location tuple and enriched GravityArrow (e.g., rake 'db:classify[37.8104,-122.2564]')"
+# ------------------------------------------------------
   task :classify, [:lat, :lon] do |_t, args|
     require_relative "config/boot"
     require_relative "app/classify"
@@ -428,7 +448,9 @@ CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
     abort e.message
   end
 
+# ------------------------------------------------------
   desc "Classify location tuple with (Z, J, X) tokens and FSM trace (e.g., rake 'db:debug_classify[37.8104,-122.2564]')"
+# ------------------------------------------------------
   task :debug_classify, [:lat, :lon] do |_t, args|
     require_relative "config/boot"
     require_relative "app/classify"
@@ -465,5 +487,70 @@ CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
   rescue Mtaani::MtaaniError => e
     abort e.message
   end
+# ------------------------------------------------------
 
+LOCATE_COL_WIDTHS = [20, 18, 18, 16, 7, 56].freeze
+  LOCATE_HEADERS    = %w[Site Local County Province Country Features].freeze
+  LOCATE_ALIGNMENTS = %i[left left left left left left].freeze
+
+  format_geo_places = lambda do |places, mode: :name|
+    next RADAR_EMPTY_CELL if places.nil? || places.empty?
+
+    places.map do |gp|
+      case mode
+      when :code
+        gp.code.to_s.empty? ? gp.name : gp.code
+      when :feature
+        meta = []
+        meta << gp.code unless gp.code.to_s.empty?
+        meta << gp.distance.ceil.to_s unless gp.distance.nil?
+        meta.empty? ? gp.name : "#{gp.name} [#{meta.join(' ')}]"
+      else
+        gp.name
+      end
+    end.join("; ")
+  end
+
+# ------------------------------------------------------
+  desc "Resolve full LocationDataset hierarchy across benchmarks or coordinates (e.g., rake 'db:locate[37.8104,-122.2564]')"
+# ------------------------------------------------------
+  task :locate, [:lat, :lon, :max_features] do |_t, args|
+    require_relative "config/boot"
+    require_relative "app/location_dataset"
+
+    targets           = resolve_classify_targets.call(args)
+    row_fmt, sep_line = format_table_frame.call(LOCATE_COL_WIDTHS, LOCATE_ALIGNMENTS)
+    dataset           = Mtaani::LocationDataset.new
+
+    puts format(row_fmt, *LOCATE_HEADERS)
+    puts sep_line
+
+    targets.each do |entry|
+      params = { lat: entry[:geotag].lat, lon: entry[:geotag].lon }
+      params[:max_features] = args[:max_features].to_i unless args[:max_features].to_s.strip.empty?
+
+      query = Mtaani::LocationData.new_from_params(params)
+      geo   = dataset.locate_in_dataset(query).geo_data
+
+      local_s    = format_geo_places.call(geo.local, mode: :name)
+      county_s   = format_geo_places.call(geo.admins, mode: :name)
+      province_s = format_geo_places.call(geo.region, mode: :name)
+      country_s  = format_geo_places.call(geo.nation, mode: :code)
+      features_s = format_geo_places.call(geo.features, mode: :feature)
+
+      puts format(
+        row_fmt,
+        entry[:label].to_s[0, LOCATE_COL_WIDTHS[0]],
+        local_s[0, LOCATE_COL_WIDTHS[1]],
+        county_s[0, LOCATE_COL_WIDTHS[2]],
+        province_s[0, LOCATE_COL_WIDTHS[3]],
+        country_s[0, LOCATE_COL_WIDTHS[4]],
+        features_s[0, LOCATE_COL_WIDTHS[5]]
+      )
+    end
+  rescue Mtaani::MtaaniError => e
+    abort e.message
+  end
+# ------------------------------------------------------
 end   # namespace
+# ------------------------------------------------------
