@@ -128,6 +128,7 @@ module Mtaani
 
       # GeopopRadar Spatial Stencil & Empirical Field Constants (Draft v0.6)
       LENS_RADII_KM            = [5.0, 10.0, 20.0].freeze
+      LOCAL_ARROW_RADIUS_KM    = LENS_RADII_KM.first
       SPOT_PROXY_RADIUS_KM     = 5.0
       HEX_SPACING_KM           = 30.0
       STENCIL_SAMPLE_RADIUS_KM = 20.0
@@ -173,6 +174,18 @@ POPULATION_CLASSES = %i[
         island
         wilderness
         desolate
+      ].freeze
+
+      LOCAL_ARROW_EXCLUDED_POP_CLASSES = %i[
+        remote
+        desolate
+      ].freeze
+
+      LOCAL_ARROW_GEOM_CLASSES = %i[
+        fringe
+        wall
+        saddle
+        corridor
       ].freeze
 
       LOCAL_FEATURE_POP_CLASSES = %i[

@@ -18,8 +18,35 @@ module Mtaani
     :densities,
     :z_capture_ratios,
     :spot_count_5km,
-    :arrow
-  )
+    :arrow,
+    :local_arrow
+  ) do
+    def initialize(
+      id:,
+      azimuth_deg:,
+      lens_geotag:,
+      radii_km:,
+      pops:,
+      densities:,
+      z_capture_ratios:,
+      spot_count_5km:,
+      arrow:,
+      local_arrow: nil
+    )
+      super(
+        id:               id,
+        azimuth_deg:      azimuth_deg,
+        lens_geotag:      lens_geotag,
+        radii_km:         radii_km,
+        pops:             pops,
+        densities:        densities,
+        z_capture_ratios: z_capture_ratios,
+        spot_count_5km:   spot_count_5km,
+        arrow:            arrow,
+        local_arrow:      local_arrow
+      )
+    end
+  end
 
 # **************************************
 end  # module

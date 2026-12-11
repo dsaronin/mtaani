@@ -49,6 +49,7 @@ sol = Mtaani::RadarSolution.new(
   gravity_arrow: arrow, radar_lex_tokens: tokens, transition_path: %i[start urban_basin basin_expanse end]
 )
 assert(sol.frozen? && sol.tuple == %i[metro expanse] && sol.gravity_arrow.distance_km == 1.2, "RadarSolution mismatch")
+assert(sol.local_gravity_arrow.nil?, "Expected local_gravity_arrow to default to nil")
 puts "PASS [Phase 1 Value Objects]: RadarLexTokens, StateTransitionRule, and RadarSolution verified"
 
 # 3. Verify GeoProbe#spot_counts_within filters S.* to SETTLEMENT_STRUCTURE_CODES (excludes S.CMP)

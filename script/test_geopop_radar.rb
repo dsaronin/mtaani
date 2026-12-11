@@ -20,13 +20,22 @@ rescue error_class
 end
 
 class StubGeoProbe
-  attr_reader :spatial_calls, :spot_calls
+  attr_reader :spatial_calls, :spot_calls, :nearest_calls
 
-  def initialize(geo_pops, spot_counts_map = {})
+  def initialize(geo_pops, spot_counts_map = {}, nearest_geo_pop: nil)
     @geo_pops        = geo_pops
     @spot_counts_map = spot_counts_map
+    @nearest_geo_pop = nearest_geo_pop
     @spatial_calls   = []
     @spot_calls      = []
+    @nearest_calls   = []
+  end
+
+  def nearest_settlement(target_geotag, radius_km: 15.0)
+    @nearest_calls << { target_geotag: target_geotag, radius_km: radius_km }
+    return nil if @nearest_geo_pop.nil?
+
+    target_geotag.distance_to(@nearest_geo_pop.geotag) <= radius_km ? @nearest_geo_pop : nil
   end
 
   def pop_spatial(target_geotag, radius_km:)
@@ -128,3 +137,30 @@ assert_raises(Mtaani::MinorError, "Expected MinorError for invalid probe") do
   Mtaani::GeopopRadar.new(origin, probe: Object.new)
 end
 puts "PASS [GeopopRadar]: input validation and Mtaani::MinorError handling verified"
+
+# 5. 5 km local_arrow: populated largest-by-pop within 5 km vs. 20 km regional arrow, and zero-pop fallback
+local_pops = [
+  Mtaani::GeoPop.new(name: "Near Hamlet",  geotag: offset_tag(origin, dx_km: 0.0, dy_km: 0.5),  population: 5_000),
+  Mtaani::GeoPop.new(name: "Local Town",   geotag: offset_tag(origin, dx_km: 0.0, dy_km: 3.5),  population: 19_000),
+  Mtaani::GeoPop.new(name: "Nearby Metro", geotag: offset_tag(origin, dx_km: 0.0, dy_km: 11.4), population: 419_000)
+]
+local_radar = Mtaani::GeopopRadar.new(origin, probe: StubGeoProbe.new(local_pops))
+assert(local_radar.center_lens.arrow.name == "Nearby Metro", "Expected 20 km arrow to anchor to Nearby Metro")
+assert(local_radar.center_lens.local_arrow.name == "Local Town", "Expected 5 km local_arrow to pick largest populated item within 5 km (Local Town), got #{local_radar.center_lens.local_arrow&.name}")
+assert(local_radar.hex_lenses.all? { |lens| lens.local_arrow.nil? }, "Expected nil local_arrow on all hex_lenses")
+
+zero_pop_anchor = Mtaani::GeoPop.new(name: "Mombo", geotag: offset_tag(origin, dx_km: 0.0, dy_km: 0.2), population: 0)
+remote_pops     = [
+  Mtaani::GeoPop.new(name: "Distant Town", geotag: offset_tag(origin, dx_km: 0.0, dy_km: 11.1), population: 34_000)
+]
+zero_stub  = StubGeoProbe.new(remote_pops, {}, nearest_geo_pop: zero_pop_anchor)
+zero_radar = Mtaani::GeopopRadar.new(origin, probe: zero_stub)
+assert(zero_radar.center_lens.arrow.name == "Distant Town", "Expected 20 km arrow to anchor to Distant Town")
+assert(zero_radar.center_lens.local_arrow.name == "Mombo", "Expected 5 km local_arrow fallback to Mombo")
+assert(zero_radar.center_lens.local_arrow.population.zero?, "Expected zero population on fallback local_arrow")
+assert(zero_radar.center_lens.local_arrow.weight == 1, "Expected minimum weight (1) on zero-pop fallback local_arrow")
+assert(zero_stub.nearest_calls.any? { |c| c[:radius_km] == 5.0 }, "Expected nearest_settlement queried with radius_km: 5.0")
+
+empty_local_radar = Mtaani::GeopopRadar.new(origin, probe: StubGeoProbe.new(remote_pops))
+assert(empty_local_radar.center_lens.local_arrow.nil?, "Expected nil local_arrow when no settlement exists within 5 km")
+puts "PASS [GeopopRadar]: 5 km local_arrow populated selection and zero-pop fallback verified"

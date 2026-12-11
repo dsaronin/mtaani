@@ -25,6 +25,7 @@ module Mtaani
 # **************************************
     RADII_KM                 = Environ::Constants::POP_MATRIX_RADII_KM
     LENS_RADII_KM            = Environ::Constants::LENS_RADII_KM
+    LOCAL_ARROW_RADIUS_KM    = Environ::Constants::LOCAL_ARROW_RADIUS_KM
     SPOT_PROXY_RADIUS_KM     = Environ::Constants::SPOT_PROXY_RADIUS_KM
     HEX_SPACING_KM           = Environ::Constants::HEX_SPACING_KM
     STENCIL_SAMPLE_RADIUS_KM = Environ::Constants::STENCIL_SAMPLE_RADIUS_KM
@@ -152,19 +153,21 @@ module Mtaani
     # the 20 km {Mtaani::GravityArrow} relative to +spec[:lens_geotag]+.
 # **************************************
     def evaluate_lens_raw(spec, geo_pops, probe)
-      lens_tag  = spec[:lens_geotag]
-      radii     = spec[:radii_km]
-      pops      = accumulate_pops(lens_tag, geo_pops, radii)
-      densities = pops.zip(radii).map { |pop, r_km| areal_density(pop, r_km) }
-      z_ratios  = pops.map { |pop| @envelope_pop.zero? ? 0.0 : (pop.to_f / @envelope_pop) }
-      arrow     = build_gravity_arrow(lens_tag, geo_pops)
-      arrow     = resolve_fallback_arrow(lens_tag, probe) if spec[:id] == :center && arrow.nil?
+      lens_tag    = spec[:lens_geotag]
+      radii       = spec[:radii_km]
+      pops        = accumulate_pops(lens_tag, geo_pops, radii)
+      densities   = pops.zip(radii).map { |pop, r_km| areal_density(pop, r_km) }
+      z_ratios    = pops.map { |pop| @envelope_pop.zero? ? 0.0 : (pop.to_f / @envelope_pop) }
+      arrow       = build_gravity_arrow(lens_tag, geo_pops)
+      arrow       = resolve_fallback_arrow(lens_tag, probe) if spec[:id] == :center && arrow.nil?
+      local_arrow = spec[:id] == :center ? build_local_gravity_arrow(lens_tag, geo_pops, probe) : nil
 
       spec.merge(
         pops:             pops.freeze,
         densities:        densities.freeze,
         z_capture_ratios: z_ratios.freeze,
-        arrow:            arrow
+        arrow:            arrow,
+        local_arrow:      local_arrow
       )
     end
 
@@ -195,7 +198,8 @@ module Mtaani
         densities:        entry[:densities],
         z_capture_ratios: entry[:z_capture_ratios],
         spot_count_5km:   spot_count,
-        arrow:            entry[:arrow]
+        arrow:            entry[:arrow],
+        local_arrow:      entry[:local_arrow]
       )
     end
 
@@ -255,6 +259,42 @@ def build_gravity_arrow(lens_tag, geo_pops)
     end
 
 # **************************************
+# Constructs the 5 km local {Mtaani::GravityArrow} for +:center+: selects
+# the largest populated (+population > 0+) +P.PPL*+ / +A.ADM3+ record within
+# +LOCAL_ARROW_RADIUS_KM+ strictly by population (breaking ties by shorter
+# distance, then name), or falls back to the nearest unpopulated record
+# within +LOCAL_ARROW_RADIUS_KM+ when none is populated.
+# **************************************
+    def build_local_gravity_arrow(lens_tag, geo_pops, probe)
+      best = nil
+
+      geo_pops.each do |gp|
+        dist_km = lens_tag.distance_to(gp.geotag)
+        next if dist_km > LOCAL_ARROW_RADIUS_KM
+
+        sort_key = [-gp.population, dist_km, gp.name]
+        if best.nil? || (sort_key <=> best[:sort_key]).negative?
+          best = { gp: gp, dist_km: dist_km, sort_key: sort_key }
+        end
+      end
+
+      if best
+        anchor  = best[:gp]
+        dist_km = best[:dist_km]
+        pull    = anchor.population.to_f / ((1.0 + (dist_km / PULL_SOFTENING_KM))**PULL_DIST_EXPONENT)
+        return construct_gravity_arrow(lens_tag, anchor, dist_km, pull)
+      end
+
+      return nil unless probe.respond_to?(:nearest_settlement)
+
+      fallback = probe.nearest_settlement(lens_tag, radius_km: LOCAL_ARROW_RADIUS_KM)
+      return nil if fallback.nil?
+
+      dist_km = lens_tag.distance_to(fallback.geotag)
+      construct_gravity_arrow(lens_tag, fallback, dist_km, 0.0)
+    end
+
+# **************************************
     # Instantiates an immutable {Mtaani::GravityArrow} from +lens_tag+ to +anchor+.
 # **************************************
     def construct_gravity_arrow(lens_tag, anchor, dist_km, pull)
@@ -300,18 +340,6 @@ def build_gravity_arrow(lens_tag, geo_pops)
     # Converts a {Mtaani::RadarLens} into a plain Hash for {#to_h}.
 # **************************************
     def serialize_lens(lens)
-      arrow_h = if lens.arrow
-                  {
-                    name:          lens.arrow.name,
-                    anchor_geotag: lens.arrow.anchor_geotag.to_h,
-                    geotag_delta:  lens.arrow.geotag_delta,
-                    distance_km:   lens.arrow.distance_km,
-                    bearing_deg:   lens.arrow.bearing_deg,
-                    population:    lens.arrow.population,
-                    weight:        lens.arrow.weight
-                  }
-                end
-
       {
         id:               lens.id,
         azimuth_deg:      lens.azimuth_deg,
@@ -321,7 +349,25 @@ def build_gravity_arrow(lens_tag, geo_pops)
         densities:        lens.densities,
         z_capture_ratios: lens.z_capture_ratios,
         spot_count_5km:   lens.spot_count_5km,
-        arrow:            arrow_h
+        arrow:            serialize_arrow(lens.arrow),
+        local_arrow:      serialize_arrow(lens.local_arrow)
+      }
+    end
+
+# **************************************
+    # Serializes a {Mtaani::GravityArrow} into a plain Hash (+nil+ when absent).
+# **************************************
+    def serialize_arrow(arrow)
+      return nil if arrow.nil?
+
+      {
+        name:          arrow.name,
+        anchor_geotag: arrow.anchor_geotag.to_h,
+        geotag_delta:  arrow.geotag_delta,
+        distance_km:   arrow.distance_km,
+        bearing_deg:   arrow.bearing_deg,
+        population:    arrow.population,
+        weight:        arrow.weight
       }
     end
 

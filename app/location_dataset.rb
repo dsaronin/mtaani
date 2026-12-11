@@ -30,9 +30,6 @@ module Mtaani
       Environ::Constants::POPULATED_CLASS
     ].freeze
 
-    LOCAL_FEATURE_POP_CLASSES  = Environ::Constants::LOCAL_FEATURE_POP_CLASSES
-    LOCAL_FEATURE_GEOM_CLASSES = Environ::Constants::LOCAL_FEATURE_GEOM_CLASSES
-
     attr_reader :db_path, :probe
 
 # **************************************
@@ -137,21 +134,7 @@ def locate_in_dataset(target)
     end
 
     def resolve_local(solution, features = [])
-      if promote_feature_to_local?(solution, features)
-        return [features.first]
-      end
-
-      arrow = solution.gravity_arrow
-      return [] if arrow.nil?
-
-      [GeoPlace.new(name: arrow.name, distance: arrow.distance_km)]
-    end
-
-    def promote_feature_to_local?(solution, features)
-      !solution.is_urban &&
-        LOCAL_FEATURE_POP_CLASSES.include?(solution.population_class) &&
-        LOCAL_FEATURE_GEOM_CLASSES.include?(solution.geometry_class) &&
-        features.any?
+      LocalResolver.new(solution, features).resolve
     end
 
     def resolve_features(feature_candidates, max_features)
@@ -162,6 +145,54 @@ def locate_in_dataset(target)
         GeoPlace.new(name: place.name, code: place.item_code, distance: entry[:dist_km])
       end
     end
+
+# **************************************
+    # Transient per-query evaluator applying the ordered local-anchor
+    # heuristic cascade over a {Mtaani::RadarSolution} and resolved features.
+# **************************************
+    class LocalResolver
+      LOCAL_ARROW_EXCLUDED_POP_CLASSES = Environ::Constants::LOCAL_ARROW_EXCLUDED_POP_CLASSES
+      LOCAL_ARROW_GEOM_CLASSES         = Environ::Constants::LOCAL_ARROW_GEOM_CLASSES
+      LOCAL_ARROW_RADIUS_KM            = Environ::Constants::LOCAL_ARROW_RADIUS_KM
+      LOCAL_FEATURE_POP_CLASSES        = Environ::Constants::LOCAL_FEATURE_POP_CLASSES
+      LOCAL_FEATURE_GEOM_CLASSES       = Environ::Constants::LOCAL_FEATURE_GEOM_CLASSES
+
+      def initialize(solution, features = [])
+        @solution = solution
+        @features = features
+      end
+
+      def resolve
+        remote_terrain_feature ||
+          default_gravity_arrow ||
+          []
+      end
+
+      private
+
+      # Rule 2: Feature priority for remote terrains
+      def remote_terrain_feature
+        return nil if @solution.is_urban
+        return nil unless LOCAL_FEATURE_POP_CLASSES.include?(@solution.population_class)
+        return nil unless LOCAL_FEATURE_GEOM_CLASSES.include?(@solution.geometry_class)
+        return nil if @features.empty?
+
+        [@features.first]
+      end
+
+      # Rule 3: Gravity Arrow default
+      def default_gravity_arrow
+        arrow_to_places(@solution.gravity_arrow)
+      end
+
+      def arrow_to_places(arrow)
+        return nil if arrow.nil?
+
+        [GeoPlace.new(name: arrow.name, distance: arrow.distance_km)]
+      end
+    end
+
+    private_constant :LocalResolver
 
 # **************************************
   end   # class

@@ -137,6 +137,7 @@ namespace :db do
     abort e.message
   end
 
+MS_PER_SECOND     = 1_000.0
   PROBE_ADMIN_WIDTH = 10
   PROBE_NAME_WIDTH  = PROBE_ADMIN_WIDTH * 2
   PROBE_CODE_WIDTH  = 7
@@ -145,10 +146,16 @@ namespace :db do
   PROBE_POP_WIDTH   = 10
   PROBE_POP_CLASSES = %w[P A].freeze
 
+  print_wall_clock = lambda do |start_clock|
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_clock
+    puts format("\nWall clock: %.3fs (%.1f ms)", elapsed, elapsed * MS_PER_SECOND)
+  end
+
 # ------------------------------------------------------
   desc "Probe P. and A. records within radius_km (default 5) of lat,lon (e.g., rake 'db:probe_pop[37.8086,-122.2564,5]')"
 # ------------------------------------------------------
   task :probe_pop, [:lat, :lon, :radius_km] do |_t, args|
+    start_clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     require_relative "config/boot"
     require_relative "app/geo_probe"
 
@@ -181,6 +188,8 @@ namespace :db do
 
       puts format(row_fmt, flag, name, dist, elev, pop, code, admin3, admin2, admin1, r[:country_code])
     end
+
+    print_wall_clock.call(start_clock)
   rescue Mtaani::MtaaniError => e
     abort e.message
   end
@@ -192,6 +201,7 @@ namespace :db do
   desc "Probe non-P./A. feature records within radius_km (default 5) sorted nearest-to-farthest (e.g., rake 'db:probe_feature[38.7630,-120.3272,5]')"
 # ------------------------------------------------------
   task :probe_feature, [:lat, :lon, :radius_km] do |_t, args|
+    start_clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     require_relative "config/boot"
     require_relative "app/geo_probe"
 
@@ -219,6 +229,8 @@ namespace :db do
         r[:subtype_weight].to_s
       )
     end
+
+    print_wall_clock.call(start_clock)
   rescue Mtaani::MtaaniError => e
     abort e.message
   end
@@ -316,6 +328,16 @@ RADAR_CALIBRATIONS_3 = [
       puts format(row_fmt, *RADAR_LENS_HEADERS)
       puts sep_line
 
+format_arrow_fields = lambda do |arrow|
+        [
+          arrow ? arrow.name.to_s[0, RADAR_LENS_COL_WIDTHS[5]] : RADAR_EMPTY_CELL,
+          arrow ? format_k_pop.call(arrow.population) : RADAR_EMPTY_CELL,
+          arrow ? format("%.1f", arrow.distance_km) : RADAR_EMPTY_CELL,
+          arrow ? format("%.0f", arrow.bearing_deg) : RADAR_EMPTY_CELL,
+          arrow ? arrow.weight.to_s : "0"
+        ]
+      end
+
       lenses = [radar.center_lens, *radar.hex_lenses]
       lenses.each do |lens|
         lens_label = lens.id == :center ? "X" : "J#{lens.id.to_s.delete_prefix('hex_')}"
@@ -324,17 +346,22 @@ RADAR_CALIBRATIONS_3 = [
         zcap_str   = "[#{lens.z_capture_ratios.first(RADAR_INNER_TIER_COUNT).map { |r| format('%.0f', r * RADAR_PERCENT_SCALE) }.join(', ')}]"
         spot_str   = lens.spot_count_5km ? lens.spot_count_5km.to_s : RADAR_EMPTY_CELL
 
-        arrow      = lens.arrow
-        name_str   = arrow ? arrow.name.to_s[0, RADAR_LENS_COL_WIDTHS[5]] : RADAR_EMPTY_CELL
-        apop_str   = arrow ? format_k_pop.call(arrow.population) : RADAR_EMPTY_CELL
-        dist_str   = arrow ? format("%.1f", arrow.distance_km) : RADAR_EMPTY_CELL
-        brg_str    = arrow ? format("%.0f", arrow.bearing_deg) : RADAR_EMPTY_CELL
-        wt_str     = arrow ? arrow.weight.to_s : "0"
-
         puts format(
           row_fmt,
           lens_label, pops_str, dens_str, zcap_str, spot_str,
-          name_str, apop_str, dist_str, brg_str, wt_str
+          *format_arrow_fields.call(lens.arrow)
+        )
+
+        next unless lens.id == :center
+
+        puts format(
+          row_fmt,
+          "X@5",
+          "[#{format_k_pop.call(lens.pops.first)}]",
+          "[#{format('%.0f', lens.densities.first)}]",
+          "[#{format('%.0f', lens.z_capture_ratios.first * RADAR_PERCENT_SCALE)}]",
+          spot_str,
+          *format_arrow_fields.call(lens.local_arrow)
         )
       end
     end
@@ -359,19 +386,20 @@ rescue Mtaani::MtaaniError => e
     { label: "Shinjuku, Tokyo JP",   lat: 35.6938,  lon:  139.7034 }
   ].freeze
 
-CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
+  CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 28, 9, 11].freeze
   CLASSIFY_HEADERS    = [
     "Site",
     "(Pop, Geom) Tuple",
     "Urban",
     "Radius",
     "Gravity Arrow",
+    "Local Arrow",
     "Arrow Pop",
     "Arrow Class"
   ].freeze
-  CLASSIFY_ALIGNMENTS = %i[left left left right left right left].freeze
+  CLASSIFY_ALIGNMENTS = %i[left left left right left left right left].freeze
 
-  DEBUG_CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 36, 28, 11, 36].freeze
+  DEBUG_CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 36, 28, 28, 11, 36].freeze
   DEBUG_CLASSIFY_HEADERS    = [
     "Site",
     "(Pop, Geom) Tuple",
@@ -379,10 +407,11 @@ CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
     "Radius",
     "(Z, J, X) Tokens",
     "Gravity Arrow",
+    "Local Arrow",
     "Arrow Class",
     "FSM Path"
   ].freeze
-  DEBUG_CLASSIFY_ALIGNMENTS = %i[left left left right left left left left].freeze
+  DEBUG_CLASSIFY_ALIGNMENTS = %i[left left left right left left left left left].freeze
   CLASSIFY_PATH_SEP         = " -> "
 
   resolve_classify_targets = lambda do |args|
@@ -415,6 +444,7 @@ CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
   desc "Classify location tuple and enriched GravityArrow (e.g., rake 'db:classify[37.8104,-122.2564]')"
 # ------------------------------------------------------
   task :classify, [:lat, :lon] do |_t, args|
+    start_clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     require_relative "config/boot"
     require_relative "app/classify"
 
@@ -430,6 +460,7 @@ CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
       tuple_s = "(#{sol.population_class}, #{sol.geometry_class})"
       arrow   = sol.gravity_arrow
       arr_s   = format_arrow_summary.call(arrow)
+      larr_s  = format_arrow_summary.call(sol.local_gravity_arrow)
       apop_s  = arrow ? "#{(arrow.population / RADAR_KILO_SCALE).round}k" : RADAR_EMPTY_CELL
       acls_s  = arrow&.population_class ? arrow.population_class.to_s : RADAR_EMPTY_CELL
 
@@ -440,10 +471,13 @@ CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
         sol.is_urban.to_s,
         "#{sol.feature_capture_radius} km",
         arr_s[0, CLASSIFY_COL_WIDTHS[4]],
-        apop_s[0, CLASSIFY_COL_WIDTHS[5]],
-        acls_s[0, CLASSIFY_COL_WIDTHS[6]]
+        larr_s[0, CLASSIFY_COL_WIDTHS[5]],
+        apop_s[0, CLASSIFY_COL_WIDTHS[6]],
+        acls_s[0, CLASSIFY_COL_WIDTHS[7]]
       )
     end
+
+    print_wall_clock.call(start_clock)
   rescue Mtaani::MtaaniError => e
     abort e.message
   end
@@ -469,6 +503,7 @@ CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
       tok_s   = "(#{tokens.z_tier}, #{tokens.j_horizon}, #{tokens.x_profile})"
       arrow   = sol.gravity_arrow
       arr_s   = format_arrow_summary.call(arrow)
+      larr_s  = format_arrow_summary.call(sol.local_gravity_arrow)
       acls_s  = arrow&.population_class ? arrow.population_class.to_s : RADAR_EMPTY_CELL
       path_s  = sol.transition_path.join(CLASSIFY_PATH_SEP)
 
@@ -480,8 +515,9 @@ CLASSIFY_COL_WIDTHS = [20, 22, 5, 6, 28, 9, 11].freeze
         "#{sol.feature_capture_radius} km",
         tok_s[0, DEBUG_CLASSIFY_COL_WIDTHS[4]],
         arr_s[0, DEBUG_CLASSIFY_COL_WIDTHS[5]],
-        acls_s[0, DEBUG_CLASSIFY_COL_WIDTHS[6]],
-        path_s[0, DEBUG_CLASSIFY_COL_WIDTHS[7]]
+        larr_s[0, DEBUG_CLASSIFY_COL_WIDTHS[6]],
+        acls_s[0, DEBUG_CLASSIFY_COL_WIDTHS[7]],
+        path_s[0, DEBUG_CLASSIFY_COL_WIDTHS[8]]
       )
     end
   rescue Mtaani::MtaaniError => e
@@ -515,6 +551,7 @@ LOCATE_COL_WIDTHS = [20, 18, 18, 16, 7, 56].freeze
   desc "Resolve full LocationDataset hierarchy across benchmarks or coordinates (e.g., rake 'db:locate[37.8104,-122.2564]')"
 # ------------------------------------------------------
   task :locate, [:lat, :lon, :max_features] do |_t, args|
+    start_clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     require_relative "config/boot"
     require_relative "app/location_dataset"
 
@@ -548,6 +585,8 @@ LOCATE_COL_WIDTHS = [20, 18, 18, 16, 7, 56].freeze
         features_s[0, LOCATE_COL_WIDTHS[5]]
       )
     end
+
+    print_wall_clock.call(start_clock)
   rescue Mtaani::MtaaniError => e
     abort e.message
   end

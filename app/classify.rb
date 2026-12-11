@@ -167,7 +167,8 @@ module Mtaani
         tokens = lex_radar(radar)
         terminal_rule, path = traverse_tokens(tokens, rule_table)
         pop_class, geom_class, is_urban, radius = refine_terminal_outcome(terminal_rule, tokens, radar)
-        arrow = enrich_gravity_arrow(radar.center_lens.arrow)
+        arrow       = enrich_gravity_arrow(radar.center_lens.arrow)
+        local_arrow = enrich_gravity_arrow(radar.center_lens.local_arrow)
 
         RadarSolution.new(
           population_class:       pop_class,
@@ -175,6 +176,7 @@ module Mtaani
           is_urban:               is_urban,
           feature_capture_radius: radius,
           gravity_arrow:          arrow,
+          local_gravity_arrow:    local_arrow,
           radar_lex_tokens:       tokens,
           transition_path:        path
         ).freeze

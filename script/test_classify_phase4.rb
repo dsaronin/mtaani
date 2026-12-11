@@ -62,6 +62,9 @@ assert(urban_sol.feature_capture_radius == 5, "Expected radius 5, got #{urban_so
 assert(urban_sol.gravity_arrow.is_a?(Mtaani::GravityArrow), "Expected GravityArrow when is_urban == true")
 assert(urban_sol.gravity_arrow.name == "Bayfront Core", "Unexpected arrow anchor: #{urban_sol.gravity_arrow.name}")
 assert(urban_sol.gravity_arrow.population_class == :town, "Expected arrow population_class :town, got #{urban_sol.gravity_arrow.population_class}")
+assert(urban_sol.local_gravity_arrow.is_a?(Mtaani::GravityArrow), "Expected enriched local_gravity_arrow when within 5 km")
+assert(urban_sol.local_gravity_arrow.name == "Bayfront Core", "Unexpected local arrow anchor: #{urban_sol.local_gravity_arrow.name}")
+assert(urban_sol.local_gravity_arrow.population_class == :town, "Expected local arrow population_class :town, got #{urban_sol.local_gravity_arrow.population_class}")
 assert(urban_sol.transition_path == %i[start urban_basin confined_core end], "Unexpected path: #{urban_sol.transition_path.inspect}")
 
 # Verify passing precomputed GeopopRadar yields identical RadarSolution
@@ -82,6 +85,8 @@ assert(escarpment_sol.feature_capture_radius == 20, "Expected radius 20, got #{e
 assert(escarpment_sol.gravity_arrow.is_a?(Mtaani::GravityArrow), "Expected center_lens.arrow attached even when is_urban == false")
 assert(escarpment_sol.gravity_arrow.name == "Ridge Hamlet", "Unexpected arrow anchor: #{escarpment_sol.gravity_arrow.name}")
 assert(escarpment_sol.gravity_arrow.population_class == :rural, "Expected arrow population_class :rural, got #{escarpment_sol.gravity_arrow.population_class}")
+assert(escarpment_sol.local_gravity_arrow&.name == "Ridge Hamlet", "Expected local_gravity_arrow anchored to Ridge Hamlet")
+assert(escarpment_sol.local_gravity_arrow.population_class == :rural, "Expected local arrow population_class :rural")
 assert(escarpment_sol.transition_path == %i[start urban_basin end], "Unexpected path: #{escarpment_sol.transition_path.inspect}")
 puts "PASS [Phase 4 Non-Urban Regime]: (:rural, :wall) classified with is_urban=false, radius=20, and center GravityArrow retained"
 
@@ -90,6 +95,7 @@ desolate_sol = Mtaani::Classify.geo_classify(origin, probe: FixtureProbe.new([])
 assert(desolate_sol.tuple == %i[desolate desolate], "Expected (:desolate, :desolate), got #{desolate_sol.tuple.inspect}")
 assert(desolate_sol.is_urban == false && desolate_sol.feature_capture_radius == 50, "Unexpected desolate attributes")
 assert(desolate_sol.gravity_arrow.nil?, "Expected nil gravity_arrow when no places exist within 20 km")
+assert(desolate_sol.local_gravity_arrow.nil?, "Expected nil local_gravity_arrow when no places exist within 5 km")
 assert(desolate_sol.transition_path == %i[start end], "Unexpected path: #{desolate_sol.transition_path.inspect}")
 puts "PASS [Phase 4 Desolate Regime]: (:desolate, :desolate) classified with is_urban=false, radius=50, and gravity_arrow=nil"
 
