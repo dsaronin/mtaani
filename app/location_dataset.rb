@@ -30,6 +30,9 @@ module Mtaani
       Environ::Constants::POPULATED_CLASS
     ].freeze
 
+    LOCAL_FEATURE_POP_CLASSES  = Environ::Constants::LOCAL_FEATURE_POP_CLASSES
+    LOCAL_FEATURE_GEOM_CLASSES = Environ::Constants::LOCAL_FEATURE_GEOM_CLASSES
+
     attr_reader :db_path, :probe
 
 # **************************************
@@ -97,13 +100,14 @@ def locate_in_dataset(target)
 
     def build_geo_data(target, solution, candidates, feature_candidates)
       nation, region, admins = resolve_administratives(candidates)
+      features               = resolve_features(feature_candidates, target.max_features)
 
       GeoData.new(
         nation:   nation,
         region:   region,
         admins:   admins,
-        local:    resolve_local(solution),
-        features: resolve_features(feature_candidates, target.max_features)
+        local:    resolve_local(solution, features),
+        features: features
       )
     end
 
@@ -132,11 +136,22 @@ def locate_in_dataset(target)
       end
     end
 
-    def resolve_local(solution)
+    def resolve_local(solution, features = [])
+      if promote_feature_to_local?(solution, features)
+        return [features.first]
+      end
+
       arrow = solution.gravity_arrow
       return [] if arrow.nil?
 
       [GeoPlace.new(name: arrow.name, distance: arrow.distance_km)]
+    end
+
+    def promote_feature_to_local?(solution, features)
+      !solution.is_urban &&
+        LOCAL_FEATURE_POP_CLASSES.include?(solution.population_class) &&
+        LOCAL_FEATURE_GEOM_CLASSES.include?(solution.geometry_class) &&
+        features.any?
     end
 
     def resolve_features(feature_candidates, max_features)

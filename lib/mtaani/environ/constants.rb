@@ -175,6 +175,18 @@ POPULATION_CLASSES = %i[
         desolate
       ].freeze
 
+      LOCAL_FEATURE_POP_CLASSES = %i[
+        remote
+        rural
+      ].freeze
+
+      LOCAL_FEATURE_GEOM_CLASSES = %i[
+        wilderness
+        wall
+        saddle
+        coastal
+      ].freeze
+
       Z_POP_BOUNDS = {
         z_null:   0..0,
         z_sparse: 1...50_000,
