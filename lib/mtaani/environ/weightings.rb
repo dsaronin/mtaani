@@ -78,6 +78,7 @@ module Mtaani
 
         # Major — Hydrographic (H)
         "H.FLLS"  => 95,
+        "H.OVF"   => 90,
         "H.SPNG"  => 85,
         "H.PND"   => 70,
         "H.CRQL"  => 65,
@@ -88,8 +89,9 @@ module Mtaani
         "H.LGN"   => 45,
         "H.BAY"   => 35,
         "H.ESTY"  => 30,
-        "H.MRSH"  => 25,
-        "H.SWMP"  => 25,
+        "H.MRSH"  => 15,
+        "H.SWMP"  => 15,
+        "H.INLT"  => 10,
 
         # Major — Protected Reserves & Areas (L)
         "L.RESN"  => 80,
@@ -114,14 +116,22 @@ module Mtaani
         "S.OBPT"  => 60,
         "S.MNMT"  => 58,
         "S.RUIN"  => 55,
+        "S.OBS"   => 50,
         "S.TOWR"  => 50,
         "S.MUS"   => 45,
+        "S.AIRF"  => 10,
+        "S.ARCH"  => 10,
+        "S.HSTS"  => 10,
+        "S.MAR"   => 10,
+        "S.STDM"  => 10,
+        "S.SQR"   => 10,
 
         # Minor — Landforms (T)
         "T.PK"    => 95,
         "T.VLC"   => 95,
         "T.MT"    => 85,
         "T.PASS"  => 80,
+        "T.GAP"   => 75,
         "T.CRTR"  => 75,
         "T.CLF"   => 70,
         "T.PT"    => 65,
@@ -131,6 +141,7 @@ module Mtaani
         "T.HLL"   => 45,
         "T.BCH"   => 35,
         "T.DUNE"  => 25,
+        "R.TNL"   => 10,
 
         # Trivial — Transit, Vegetation, Undersea (R, V, U)
         "R.FY"    => 60,
@@ -223,46 +234,9 @@ module Mtaani
         "U.SHLU"  => true
       }.freeze
 
-      # Curated Table Whitelist Codes (✔)
-      CURATED_WHITELIST_CODES = %w[
-        P.PPL
-        P.PPLX
-        H.LK
-        H.RSV
-        H.SPNG
-        H.BAY
-        H.SWMP
-        H.INLT
-        H.OVF
-        H.HBR
-        L.PRK
-        L.RESF
-        S.CMP
-        S.AIRP
-        S.BDG
-        S.MUS
-        S.AIRF
-        S.MAR
-        S.STDM
-        S.ARCH
-        S.SQR
-        S.HSTS
-        S.RSTN
-        T.MT
-        T.ISL
-        T.CAPE
-        T.GAP
-        T.CLF
-        T.HLL
-        T.BCH
-        V.FRST
-        R.TNL
-      ].freeze
-
       # Unconditionally Admitted Sub-Types (Union of Seed, Curated Table, and Subtype Weight Keys minus Blacklist)
       WHITELIST = (
         SEED_WHITELIST_CODES +
-        CURATED_WHITELIST_CODES +
         SUBTYPE_WEIGHTS.keys
       ).uniq
        .reject { |code| BLACKLIST[code] }

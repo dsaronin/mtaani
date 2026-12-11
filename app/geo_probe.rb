@@ -30,6 +30,7 @@ module Mtaani
     include Environ::Coercion
 
     DEFAULT_RADIUS_KM       = Environ::Constants::DEFAULT_FEATURE_RADIUS_KM
+    DEFAULT_LOCAL_RADIUS_KM = Environ::Constants::DEFAULT_LOCAL_RADIUS_KM
     MAX_ENVELOPE_KM         = Environ::Constants::MAX_ENVELOPE_KM
     SPOT_PROXY_RADIUS_KM    = Environ::Constants::SPOT_PROXY_RADIUS_KM
     RADIUS_RANGE            = Environ::Constants::RADIUS_KM_RANGE
@@ -144,6 +145,40 @@ module Mtaani
       Database.with_connection(db_path: @db_path, verify_schema: true) do
         rows = Mtaani::Place.populated_in_box(target.bounding_box(radius))
         build_geo_pops(rows, target, radius)
+      end
+    end
+
+# **************************************
+    # Returns the nearest +P.PPL*+ or +A.ADM3+ record within +radius_km+ of
+    # +target_geotag+ (including +population = 0+ records) as an immutable
+    # {Mtaani::GeoPop}, or +nil+ when none falls inside +radius_km+.
+    #
+    # @param target_geotag [Mtaani::GeoTag] center coordinate value object
+    # @param radius_km [Numeric, String] bounding radius in km (default: 15.0)
+    # @return [Mtaani::GeoPop, nil]
+    # @raise [Mtaani::MinorError] if +target_geotag+ or +radius_km+ is invalid
+    # @raise [Mtaani::MajorError] if the DB file is missing or invalid
+# **************************************
+    def nearest_settlement(target_geotag, radius_km: DEFAULT_LOCAL_RADIUS_KM)
+      target = validate_geotag(target_geotag)
+      radius = coerce_radius(radius_km)
+
+      Database.with_connection(db_path: @db_path, verify_schema: true) do
+        rows    = Mtaani::Place.settlements_in_box(target.bounding_box(radius))
+        nearest = nil
+
+        each_within_radius(rows, target, radius) do |place, candidate_tag, dist_km|
+          class_rank = place.populated? ? 0 : 1
+          sort_key   = [dist_km, class_rank, place.name]
+          if nearest.nil? || (sort_key <=> nearest[:sort_key]).negative?
+            nearest = { place: place, geotag: candidate_tag, sort_key: sort_key }
+          end
+        end
+
+        return nil if nearest.nil?
+
+        place = nearest[:place]
+        GeoPop.new(name: place.name, geotag: nearest[:geotag], population: place.population.to_i)
       end
     end
 

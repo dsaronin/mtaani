@@ -61,6 +61,27 @@ self.table_name  = "places"
     end
 
 # **************************************
+# Queries +places_rtree+ and +places+ within +bbox+ for all +P.PPL*+ and
+# +A.ADM3+ records regardless of population count (including +population = 0+).
+#
+# @param bbox [Hash{Symbol => Float}] bounding box coordinates
+# @return [Array<Mtaani::Place>]
+# **************************************
+    def self.settlements_in_box(bbox)
+      within_bounding_box(bbox)
+        .where(
+          "(places.feature_class = :p_class AND places.feature_code LIKE :ppl_prefix) " \
+          "OR (places.feature_class = :a_class AND places.feature_code = :adm3_code)",
+          p_class:    Environ::POPULATED_CLASS,
+          ppl_prefix: Environ::POP_SETTLEMENT_PREFIX,
+          a_class:    Environ::ADMIN_CLASS,
+          adm3_code:  Environ::POP_ADMIN_CODE
+        )
+        .select(:name, :feature_class, :population, :latitude, :longitude)
+        .to_a
+    end
+
+# **************************************
 # Queries +places_rtree+ and +places+ within +bbox+ for +feature_class = 'S'+
 # records matching +Environ::SETTLEMENT_STRUCTURE_CODES+.
 #

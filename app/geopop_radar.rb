@@ -110,7 +110,7 @@ module Mtaani
       @envelope_density = areal_density(@envelope_pop, MAX_ENVELOPE_KM)
 
       lens_specs  = build_lens_specs
-      raw_entries = lens_specs.map { |spec| evaluate_lens_raw(spec, geo_pops) }
+      raw_entries = lens_specs.map { |spec| evaluate_lens_raw(spec, geo_pops, probe) }
       spot_counts = fetch_zero_pop_spot_counts(probe, raw_entries)
 
       lenses       = raw_entries.map { |entry| finalize_lens(entry, spot_counts) }
@@ -151,13 +151,14 @@ module Mtaani
     # Computes cumulative populations, areal densities, Z-capture ratios, and
     # the 20 km {Mtaani::GravityArrow} relative to +spec[:lens_geotag]+.
 # **************************************
-    def evaluate_lens_raw(spec, geo_pops)
+    def evaluate_lens_raw(spec, geo_pops, probe)
       lens_tag  = spec[:lens_geotag]
       radii     = spec[:radii_km]
       pops      = accumulate_pops(lens_tag, geo_pops, radii)
       densities = pops.zip(radii).map { |pop, r_km| areal_density(pop, r_km) }
       z_ratios  = pops.map { |pop| @envelope_pop.zero? ? 0.0 : (pop.to_f / @envelope_pop) }
       arrow     = build_gravity_arrow(lens_tag, geo_pops)
+      arrow     = resolve_fallback_arrow(lens_tag, probe) if spec[:id] == :center && arrow.nil?
 
       spec.merge(
         pops:             pops.freeze,
@@ -221,7 +222,7 @@ module Mtaani
     # of +lens_tag+ and constructs its {Mtaani::GravityArrow}. Returns +nil+
     # when no populated place falls inside the 20 km disk.
 # **************************************
-    def build_gravity_arrow(lens_tag, geo_pops)
+def build_gravity_arrow(lens_tag, geo_pops)
       best = nil
 
       geo_pops.each do |gp|
@@ -236,7 +237,27 @@ module Mtaani
 
       return nil if best.nil?
 
-      anchor = best[:gp]
+      construct_gravity_arrow(lens_tag, best[:gp], best[:dist_km], best[:pull])
+    end
+
+# **************************************
+    # Resolves a fallback {Mtaani::GravityArrow} from the nearest settlement
+    # (including +population = 0+) when +:center+ finds no populated anchor.
+# **************************************
+    def resolve_fallback_arrow(lens_tag, probe)
+      return nil unless probe.respond_to?(:nearest_settlement)
+
+      anchor = probe.nearest_settlement(lens_tag)
+      return nil if anchor.nil?
+
+      dist_km = lens_tag.distance_to(anchor.geotag)
+      construct_gravity_arrow(lens_tag, anchor, dist_km, 0.0)
+    end
+
+# **************************************
+    # Instantiates an immutable {Mtaani::GravityArrow} from +lens_tag+ to +anchor+.
+# **************************************
+    def construct_gravity_arrow(lens_tag, anchor, dist_km, pull)
       GravityArrow.new(
         name:          anchor.name,
         anchor_geotag: anchor.geotag,
@@ -244,10 +265,10 @@ module Mtaani
           d_lat: anchor.geotag.lat - lens_tag.lat,
           d_lon: anchor.geotag.lon - lens_tag.lon
         }.freeze,
-        distance_km:   best[:dist_km],
-        bearing_deg:   compass_bearing(lens_tag, anchor.geotag, best[:dist_km]),
+        distance_km:   dist_km,
+        bearing_deg:   compass_bearing(lens_tag, anchor.geotag, dist_km),
         population:    anchor.population,
-        weight:        scale_pull_weight(best[:pull])
+        weight:        scale_pull_weight(pull)
       )
     end
 
