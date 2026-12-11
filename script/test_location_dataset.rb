@@ -74,18 +74,93 @@ Dir.mktmpdir("mtaani_dataset_test_") do |tmpdir|
   assert(zero_feat_res.geo_data.local.first.name == "Oakland", "retains local when max_features == 0")
   puts "PASS [LocationDataset max_features=0]: suppresses features while retaining local"
 
-  # 3. Desolate open-ocean coordinate returns empty GeoData cleanly
+# 3. Desolate open-ocean coordinate returns empty GeoData cleanly
   ocean_query = Mtaani::LocationData.new_from_params({ lat: 0.0, lon: -160.0 })
   ocean_res   = dataset.locate_in_dataset(ocean_query)
   assert(ocean_res.geo_data.empty?, "returns empty GeoData for desolate ocean coordinates")
   puts "PASS [LocationDataset desolate]: returns empty GeoData when no candidates or arrow exist"
+
+  # 4. LocalResolver four-rule cascade & boundary checks
+  anchor_tag     = Mtaani::GeoTag.new(lat: 37.8771, lon: -122.1797)
+  dummy_tokens   = Mtaani::RadarLexTokens.new(z_tier: :z_city, j_horizon: :j_linear, x_profile: :x_sheet_core)
+  local_arrow    = Mtaani::GravityArrow.new(
+    name: "Orinda", anchor_geotag: anchor_tag, geotag_delta: { d_lat: 0.0, d_lon: 0.0 },
+    distance_km: 0.2, bearing_deg: 0.0, population: 19_000, weight: 40
+  )
+  far_arrow      = Mtaani::GravityArrow.new(
+    name: "Oakland", anchor_geotag: anchor_tag, geotag_delta: { d_lat: 0.0, d_lon: 0.0 },
+    distance_km: 11.4, bearing_deg: 245.0, population: 433_000, weight: 75
+  )
+  near_arrow     = Mtaani::GravityArrow.new(
+    name: "Lushoto", anchor_geotag: anchor_tag, geotag_delta: { d_lat: 0.0, d_lon: 0.0 },
+    distance_km: 1.0, bearing_deg: 90.0, population: 28_000, weight: 55
+  )
+  sample_feature = Mtaani::GeoPlace.new(name: "Irente Viewpoint", code: "S.OBPT", distance: 0.1)
+
+  # Rule 1: Skewed geometry + ![:remote, :desolate] + local_arrow + gravity_arrow > 5 km
+  rule1_sol = Mtaani::RadarSolution.new(
+    population_class: :village, geometry_class: :corridor, is_urban: true, feature_capture_radius: 5,
+    gravity_arrow: far_arrow, local_gravity_arrow: local_arrow,
+    radar_lex_tokens: dummy_tokens, transition_path: %i[start end]
+  )
+  rule1_local = dataset.send(:resolve_local, rule1_sol, [sample_feature])
+  assert(rule1_local.size == 1 && rule1_local.first.name == "Orinda", "Rule 1 selects local_gravity_arrow over distant gravity_arrow and features")
+
+  # Boundary: gravity_arrow <= 5.0 km skips Rule 1 and uses gravity_arrow (Rule 3)
+  within_5km_sol = Mtaani::RadarSolution.new(
+    population_class: :village, geometry_class: :fringe, is_urban: false, feature_capture_radius: 5,
+    gravity_arrow: near_arrow, local_gravity_arrow: local_arrow,
+    radar_lex_tokens: dummy_tokens, transition_path: %i[start end]
+  )
+  within_5km_local = dataset.send(:resolve_local, within_5km_sol, [sample_feature])
+  assert(within_5km_local.first.name == "Lushoto", "Skips Rule 1 when gravity_arrow.distance_km <= 5.0 km")
+
+  # Rule 2: :remote population excluded from Rule 1; non-urban terrain promotes features.first
+  rule2_sol = Mtaani::RadarSolution.new(
+    population_class: :remote, geometry_class: :wall, is_urban: false, feature_capture_radius: 20,
+    gravity_arrow: far_arrow, local_gravity_arrow: local_arrow,
+    radar_lex_tokens: dummy_tokens, transition_path: %i[start end]
+  )
+  rule2_local = dataset.send(:resolve_local, rule2_sol, [sample_feature])
+  assert(rule2_local == [sample_feature], "Rule 2 promotes features.first for :remote :wall")
+
+  # Boundary: :wilderness geometry excluded from Rule 1; promotes features.first via Rule 2
+  wilderness_sol = Mtaani::RadarSolution.new(
+    population_class: :rural, geometry_class: :wilderness, is_urban: false, feature_capture_radius: 20,
+    gravity_arrow: far_arrow, local_gravity_arrow: local_arrow,
+    radar_lex_tokens: dummy_tokens, transition_path: %i[start end]
+  )
+  assert(dataset.send(:resolve_local, wilderness_sol, [sample_feature]) == [sample_feature], "Excludes :wilderness from Rule 1")
+
+  # Rule 3 & Rule 4: Default gravity_arrow and empty list fallback
+  rule3_sol = Mtaani::RadarSolution.new(
+    population_class: :metro, geometry_class: :core, is_urban: true, feature_capture_radius: 5,
+    gravity_arrow: far_arrow, local_gravity_arrow: nil,
+    radar_lex_tokens: dummy_tokens, transition_path: %i[start end]
+  )
+  assert(dataset.send(:resolve_local, rule3_sol, [sample_feature]).first.name == "Oakland", "Rule 3 defaults to gravity_arrow")
+
+  rule4_sol = Mtaani::RadarSolution.new(
+    population_class: :desolate, geometry_class: :desolate, is_urban: false, feature_capture_radius: 50,
+    gravity_arrow: nil, local_gravity_arrow: nil,
+    radar_lex_tokens: dummy_tokens, transition_path: %i[start end]
+  )
+  assert(dataset.send(:resolve_local, rule4_sol, []) == [], "Rule 4 returns empty array")
+  puts "PASS [LocationDataset LocalResolver]: all 4 heuristic rules and boundary conditions verified"
 end
 
-# 4. Live database verification when data/geonames.sqlite3 exists
+# 5. Live database verification when data/geonames.sqlite3 exists
 if Mtaani::Environ.instance.db_exists?
   live_dataset = Mtaani::LocationDataset.new
   oakland_res  = live_dataset.locate_in_dataset(Mtaani::LocationData.new_from_params({ lat: 37.8104, lon: -122.2564 }))
   assert(oakland_res.geo_data.matched?, "live DB resolves Oakland coordinate")
   assert(oakland_res.geo_data.local.first.name == "Oakland", "live DB resolves Oakland in local slot")
-  puts "PASS [LocationDataset live DB]: resolved #{oakland_res.geo_data.to_s(format: :full).lines.map(&:strip).join(' | ')}"
+
+  orinda_res = live_dataset.locate_in_dataset(Mtaani::LocationData.new_from_params({ lat: 37.8771, lon: -122.1797 }))
+  assert(orinda_res.geo_data.local.first.name == "Orinda", "live DB resolves Orinda via Rule 1 (got #{orinda_res.geo_data.local.inspect})")
+
+  mombo_res = live_dataset.locate_in_dataset(Mtaani::LocationData.new_from_params({ lat: -4.8833, lon: 38.2833 }))
+  assert(mombo_res.geo_data.local.first.name == "Mombo", "live DB resolves Mombo via Rule 1 (got #{mombo_res.geo_data.local.inspect})")
+
+  puts "PASS [LocationDataset live DB]: resolved Oakland, Orinda, and Mombo accurately"
 end

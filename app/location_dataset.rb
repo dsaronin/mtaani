@@ -163,9 +163,21 @@ def locate_in_dataset(target)
       end
 
       def resolve
+        skewed_geometry_local_arrow ||
         remote_terrain_feature ||
-          default_gravity_arrow ||
-          []
+        default_gravity_arrow ||
+        []
+      end
+
+      # Rule 1: Local Arrow priority for skewed geometries
+      def skewed_geometry_local_arrow
+        return nil if LOCAL_ARROW_EXCLUDED_POP_CLASSES.include?(@solution.population_class)
+        return nil unless LOCAL_ARROW_GEOM_CLASSES.include?(@solution.geometry_class)
+        return nil if @solution.local_gravity_arrow.nil?
+        return nil if @solution.gravity_arrow.nil?
+        return nil unless @solution.gravity_arrow.distance_km > LOCAL_ARROW_RADIUS_KM
+
+        arrow_to_places(@solution.local_gravity_arrow)
       end
 
       private
