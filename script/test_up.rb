@@ -2,23 +2,23 @@
 # frozen_string_literal: true
 
 require "json"
-require "net/http"
-require "uri"
+require "rack"
 require_relative "../config/boot"
-require_relative "../lib/mtaani/environ"
+require_relative "../app/application"
 
-env  = Mtaani::Environ.instance
-base = "http://#{env.host}:#{env.port}"
+request = Rack::MockRequest.new(Mtaani::Application)
 
-def get_json(url)
-  res = Net::HTTP.get_response(URI(url))
-  [res.code.to_i, JSON.parse(res.body)]
-end
+res  = request.get("/up")
+body = JSON.parse(res.body)
+raise "Expected 200 from /up, got #{res.status}: #{body}" unless res.status == 200 && body["status"] == "up"
+puts "PASS: GET /up -> #{res.status} #{body.to_json}"
 
-code, body = get_json("#{base}/up")
-raise "Expected 200 from /up, got #{code}: #{body}" unless code == 200 && body["status"] == "up"
-puts "PASS: GET /up -> #{code} #{body.to_json}"
+res  = request.get("/health")
+body = JSON.parse(res.body)
+raise "Expected 200 from /health, got #{res.status}: #{body}" unless res.status == 200 && body["app"] == "MTAANI"
+puts "PASS: GET /health -> #{res.status} app=#{body['app']} version=#{body['version']} db_exists=#{body['db_exists']}"
 
-code, body = get_json("#{base}/nonexistent_route")
-raise "Expected 404 from /nonexistent_route, got #{code}: #{body}" unless code == 404 && body["error"] == "not_found"
-puts "PASS: GET /nonexistent_route -> #{code} #{body.to_json}"
+res  = request.get("/nonexistent_route")
+body = JSON.parse(res.body)
+raise "Expected 404 from /nonexistent_route, got #{res.status}: #{body}" unless res.status == 404 && body["error"] == "not_found"
+puts "PASS: GET /nonexistent_route -> #{res.status} #{body.to_json}"

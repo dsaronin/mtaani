@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 require_relative "boot"
+require_relative "../lib/mtaani/environ"
 
-host = ENV.fetch("MTAANI_HOST", "127.0.0.1")
-port = Integer(ENV.fetch("MTAANI_PORT", "9292"))
+env_cfg = Mtaani::Environ.instance
 
-bind "tcp://#{host}:#{port}"
-environment ENV.fetch("RACK_ENV", "development")
+bind "tcp://#{env_cfg.host}:#{env_cfg.port}"
+environment env_cfg.rack_env
 rackup File.expand_path("../config.ru", __dir__)

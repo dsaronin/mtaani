@@ -19,17 +19,18 @@ module Mtaani
     APP_NAME      = "MTAANI"
     APP_NAME_HEAD = "#{APP_NAME}: "
 
-    attr_reader :app_name, :app_version, :host, :port, :db_path, :staging_dir, :config_path,
+    attr_reader :app_name, :app_version, :rack_env, :host, :port, :db_path, :staging_dir, :config_path,
                 :initialized_at, :parameters, :session_state
 
     def initialize
       @app_name       = APP_NAME
       @app_version    = VERSION
-      @host           = ENV.fetch("MTAANI_HOST", DEFAULT_HOST)
-      @port           = ENV.fetch("MTAANI_PORT", DEFAULT_PORT).to_i
-      @db_path        = ENV.fetch("MTAANI_DB_PATH", DEFAULT_DB_PATH)
-      @staging_dir    = ENV.fetch("MTAANI_STAGING_DIR", DEFAULT_STAGING_DIR)
-      @config_path    = ENV.fetch("MTAANI_CONFIG_PATH", DEFAULT_CONFIG_PATH)
+      @rack_env       = resolve_env(%w[RACK_ENV SINATRA_ENV APP_ENV], "development")
+      @host           = resolve_env(%w[MTAANI_HOST BIND_HOST], DEFAULT_HOST)
+      @port           = resolve_env(%w[MTAANI_PORT PORT], DEFAULT_PORT.to_s).to_i
+      @db_path        = resolve_env(%w[MTAANI_DB_PATH DATABASE_PATH], DEFAULT_DB_PATH)
+      @staging_dir    = resolve_env(%w[MTAANI_STAGING_DIR], DEFAULT_STAGING_DIR)
+      @config_path    = resolve_env(%w[MTAANI_CONFIG_PATH], DEFAULT_CONFIG_PATH)
       @parameters     = Parameters.load(yaml_path: @config_path, env: ENV)
       @session_state  = SessionState.new(cache_capacity: @parameters.cache_capacity)
       @initialized_at = Time.now.utc
@@ -56,10 +57,20 @@ module Mtaani
       @initialized_at = Time.now
       if db_exists?
         Database.connect!(db_path: @db_path)
-        self.class.log_info("#{APP_NAME} v#{@app_version} initialized (#{@host}:#{@port}, db=#{@db_path}).")
+        self.class.log_info("#{APP_NAME} v#{@app_version} [#{@rack_env}] initialized (#{@host}:#{@port}, db=#{@db_path}).")
       else
-        self.class.log_warn("#{APP_NAME} v#{@app_version} initialized without database (#{@db_path} missing).")
+        self.class.log_warn("#{APP_NAME} v#{@app_version} [#{@rack_env}] initialized without database (#{@db_path} missing).")
       end
+    end
+
+    private
+
+    def resolve_env(keys, default)
+      keys.each do |key|
+        val = ENV[key].to_s.strip
+        return val unless val.empty?
+      end
+      default
     end
 
     def root_dir
