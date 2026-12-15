@@ -1,4 +1,5 @@
 # Required system packages for MTAANI
 [DPKG]
 sqlite3
+libsqlite3-dev
 unzip

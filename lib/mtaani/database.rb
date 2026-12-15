@@ -32,6 +32,7 @@ module Mtaani
 
       conn = ActiveRecord::Base.connection
       apply_pragmas!(conn)
+      verify_rtree!(conn)
       conn
     end
 
@@ -80,6 +81,14 @@ module Mtaani
       conn.execute("PRAGMA synchronous = NORMAL;")
       conn.execute("PRAGMA temp_store = MEMORY;")
       conn.execute("PRAGMA foreign_keys = ON;")
+    end
+
+    # validate rtree
+    def verify_rtree!(conn)
+      options = conn.select_values("PRAGMA compile_options;")
+      return if options.any? { |opt| opt.include?("RTREE") }
+
+      raise Mtaani::MajorError, "SQLite3 driver lacks required RTREE module support"
     end
 
     def normalize_db_path(db_path)

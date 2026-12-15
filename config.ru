@@ -10,10 +10,8 @@ rack_env = Mtaani::Environ.instance.rack_env
 ENV["RACK_ENV"]    = rack_env
 ENV["SINATRA_ENV"] = rack_env
 
-if rack_env == "development"
-  unless system("./pkgcheck.sh")
-    abort "Aborting startup: required system packages in Packagefile are missing."
-  end
+unless system("./pkgcheck.sh")
+  abort "Aborting startup: required system packages in Packagefile are missing."
 end
 
 Mtaani::Environ.instance.setup_work

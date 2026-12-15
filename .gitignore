@@ -9,7 +9,8 @@
 /_yardoc/
 /doc/
 /rdoc/
-/.bundle/
+/.bundle/*
+!/.bundle/config
 /vendor/bundle
 /lib/bundler/man/
 .rvmrc

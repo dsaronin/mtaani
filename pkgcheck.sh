@@ -6,8 +6,9 @@ PACKAGE_FILE="Packagefile"
 # Define the supported package types, their associated handler commands, and the check command.
 # Format: "TYPE:HANDLER_COMMAND:PACKAGE_CHECK_COMMAND"
 # PACKAGE_CHECK_COMMAND should use "$package" as a placeholder for the actual package name.
+# was:  "DPKG:dpkg:command -v \"\$package\"" # check if the command exists in PATH
 declare -a PACKAGE_TYPES_AND_COMMANDS=(
-    "DPKG:dpkg:command -v \"\$package\"" # Changed to check if the command exists in PATH
+    "DPKG:dpkg-query:dpkg-query -W -f='\${Status}\n' \"\$package\" 2>/dev/null | grep -q '^install ok installed$'"
     "FLATPAK:flatpak:flatpak info \"\$package\""
 )
 
@@ -70,7 +71,7 @@ check_packages() {
 
         # Execute the package check command
         if ! eval "$actual_check_command" &>/dev/null; then
-          echo "-- ERROR -- not installed (not found in PATH)."
+          echo "-- ERROR -- not installed."
             error_found=1
         else
             echo "-- confirmed installed."
